@@ -1,0 +1,13 @@
+<div class="pool-groups">
+    {% for g in groups %}<a class="pool-group {{'active' if g.id==selected_group_id}}"
+            href="{{prefix}}/pool?line_id={{g.id}}">
+        <span>{{g.name}}</span><b>{{g.count}}</b>
+        {% if g.id!='all' %}<small>{{g.countries|join(',')}} · {{g.protocols|join('/')}}</small>{% endif %}
+    </a>{% endfor %}
+</div>
+<div class="pool-scope card">
+    <b>当前线路组：</b> {{selected_line.name if selected_line else '全部节点'}}
+    {% if selected_line %}
+    <span class="dim">白名单 {{scope.countries|join(', ')}} · 协议 {{scope.protocols|join('/')}} · sessions ≤ {{scope.sess_max}}</span>
+    {% else %}<span class="dim">未限定国家、协议与 sessions</span>{% endif %}
+</div>

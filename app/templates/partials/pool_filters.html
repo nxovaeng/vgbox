@@ -1,0 +1,34 @@
+<form class="card pool-filters" method="get" action="{{prefix}}/pool">
+    <input type="hidden" name="line_id" value="{{selected_group_id}}">
+    <label>国家 <select name="country">
+            <option value="">全部</option>
+            {% for c in countries %}<option value="{{c}}" {{'selected' if c==country}}>{{c}}</option>{% endfor %}
+        </select></label>
+    <label>节点纯净度≥ <input name="min_purity" type="number" min="0" max="100" value="{{min_purity}}"></label>
+    <label>最近min≤ <input name="seen_max" type="number" value="{{seen_max}}" placeholder="活跃"></label>
+    <label>sessions <input name="sess_min" type="number" value="{{sess_min}}" placeholder="≥" style="width:60px">-<input
+            name="sess_max" type="number" value="{{sess_max or scope.sess_max}}" placeholder="≤" style="width:60px"></label>
+    <label>score万 <input name="score_min" type="number" value="{{score_min}}" placeholder="≥" style="width:60px">-<input
+            name="score_max" type="number" value="{{score_max}}" placeholder="≤" style="width:60px"></label>
+    <label>观察次数≥ <input name="seen_min" type="number" value="{{seen_min}}"></label>
+    <label>关键字 <input name="q" value="{{q}}" placeholder="IP / 主机 / 运营者"></label>
+    <label>协议 <select name="proto">
+            <option value="">全部</option>
+            {% if not scope.protocols or 'udp' in scope.protocols %}<option value="udp" {{'selected' if proto=='udp' }}>udp</option>{% endif %}
+            {% if not scope.protocols or 'tcp' in scope.protocols %}<option value="tcp" {{'selected' if proto=='tcp' }}>tcp</option>{% endif %}
+        </select></label>
+    <label>标记 <select name="flag">
+            <option value="">全部</option>
+            <option value="favorite" {{'selected' if flag=='favorite' }}>收藏</option>
+            <option value="blocked" {{'selected' if flag=='blocked' }}>已拉黑</option>
+        </select></label>
+    <label>每页 <select name="per_page" onchange="this.form.submit()">
+            {% for n in [20,50,100,200] %}<option value="{{n}}" {{'selected' if per_page==n}}>{{n}}</option>{% endfor %}
+        </select></label>
+    <button class="primary">应用筛选</button>
+    <a href="{{prefix}}/pool?line_id={{selected_group_id}}">清空组内筛选</a>
+    <button type="button" onclick="probeBatch(this)">按当前组筛选测活（最多 200）</button>
+    <span class="dim">匹配 {{total}} 条 · 第 {{page}}/{{pages}} 页</span>
+    {% if page>1 %}<a href="{{prefix}}/pool?{{qs}}&page={{page-1}}">‹ 上一页</a>{% endif %}
+    {% if page<pages %}<a href="{{prefix}}/pool?{{qs}}&page={{page+1}}">下一页 ›</a>{% endif %}
+</form>

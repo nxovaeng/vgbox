@@ -1,0 +1,116 @@
+# 字节码 / 编译产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+develop-eggs/
+eggs/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.manifest
+*.spec
+
+# 虚拟环境与依赖管理
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+ENV/
+env/
+*.bak
+conda-meta/
+__pypackages__/
+.pdm-python
+.pdm-build/
+
+# 测试 / 覆盖率 / 类型检查 / 格式化缓存
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+.mypy_cache/
+.pyright/
+.ruff_cache/
+
+# 日志 / 本地数据库 / 临时文件
+*.log
+*.sqlite
+*.sqlite3
+*.db
+celerybeat-schedule
+.ipynb_checkpoints/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# 字节码 / 编译产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+develop-eggs/
+eggs/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.manifest
+*.spec
+
+# 虚拟环境与依赖管理
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+ENV/
+env/
+*.bak
+conda-meta/
+__pypackages__/
+.pdm-python
+.pdm-build/
+
+# 测试 / 覆盖率 / 类型检查 / 格式化缓存
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.hypothesis/
+.mypy_cache/
+.pyright/
+.ruff_cache/
+
+# 日志 / 本地数据库 / 临时文件
+*.log
+*.sqlite
+*.sqlite3
+*.db
+celerybeat-schedule
+.ipynb_checkpoints/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

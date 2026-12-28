@@ -1,0 +1,42 @@
+<div class="card tblwrap">
+    <table>
+        <thead>
+            <tr>
+                <th>节点</th><th>IP</th><th>国家</th><th>协议</th>
+                <th>节点纯净度</th><th>共享估算</th><th>sessions</th><th>开机h</th>
+                <th>历史用户</th><th>官方score</th><th>端口</th><th>官方带宽</th>
+                <th>总流量GB</th><th>日志</th><th>运营者</th><th>观察h</th>
+                <th>观察次数</th><th>最近min</th><th>层级</th><th>健康</th>
+                <th>测活ms</th><th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for e in rows %}<tr>
+                <td>{{e.host}}</td><td>{{e.ip}}</td><td>{{e.country}}</td><td>{{e.proto}}</td>
+                <td>{{e.purity if e.purity is not none else '-'}}</td>
+                <td>{{('新节点' if e.seen_ago_min is not none and e.seen_ago_min<=35 else '无会话·可能已停' ) if e.sessions==0 else '共享低' if e.sessions<=30
+                        else '共享中' if e.sessions<=100 else '共享高' }}</td>
+                <td>{{e.sessions}}</td><td>{{e.uptime_h if e.uptime_h is not none else '-'}}</td>
+                <td>{{e.total_users if e.total_users is not none else '-'}}</td>
+                <td>{{((e.score or 0)/10000)|round(1)}}万</td><td>{{e.ovpn.port if e.ovpn else '-'}}</td>
+                <td>{{(e.speed_bps/1000000)|round(0) if e.speed_bps else '-'}}M</td>
+                <td>{{(e.total_traffic/1000000000)|round(1) if e.total_traffic else '-'}}</td>
+                <td>{{e.log_type or '-'}}</td><td>{{e.operator or '-'}}</td><td>{{e.age_h}}</td>
+                <td>{{e.seen_count}}</td><td>{{e.seen_ago_min}}</td>
+                <td>{{'热' if e.tier=='hot' else '温' if e.tier=='warm' else '冷'}}</td>
+                <td>{{e.health}}</td><td>{{e.probe_ms if e.probe_ms is not none else '-'}}</td>
+                <td>{% if e.favorite %}★{% endif %}{% if e.manual_block %}<span class="warn">已拉黑</span>{% endif %}
+                    {% if e.has_config %}<button
+                        data-host="{{e.host}}" data-proto="{{e.proto}}" data-target="sp-{{loop.index}}" onclick="speed(this)">测速</button>
+                    <button data-host="{{e.host}}" data-proto="{{e.proto}}" data-target="sp-{{loop.index}}" onclick="probe(this)">测活</button>
+                    {% else %}<button disabled title="无连接配置，节点再次出现在 VPNGate 列表时自动补齐">无配置</button>{% endif %}
+                    <button data-host="{{e.host}}" data-proto="{{e.proto}}" onclick="fav(this,{{'false' if e.favorite else 'true'}})">{{'取消收藏' if e.favorite else '收藏'}}</button>
+                    <button data-host="{{e.host}}" data-proto="{{e.proto}}" onclick="blk(this,{{'false' if e.manual_block else 'true'}})">{{'解除拉黑' if e.manual_block else '拉黑'}}</button>
+                    <select id="pin-{{loop.index}}">{% for l in lines %}<option value="{{l.id}}" {{'selected' if selected_line and l.id==selected_line.id}}>{{l.name}}</option>{% endfor %}</select>
+                    <button data-host="{{e.host}}" data-proto="{{e.proto}}" data-select="pin-{{loop.index}}" onclick="pin(this)">指定到线路</button>
+                    <span class="dim" id="sp-{{loop.index}}"></span>
+                </td>
+            </tr>{% endfor %}
+        </tbody>
+    </table>
+</div>

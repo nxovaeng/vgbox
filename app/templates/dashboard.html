@@ -1,0 +1,153 @@
+{% extends "base.html" %}{% block body %}
+<div class="head">
+    <div>
+        <h2>出口总览</h2>
+        <div class="dim">{{stats.lines_total}} 条线路各自钉一个节点，一号一 IP，互不干扰。</div>
+    </div>
+    <div><button onclick="refreshPool()">↻ 刷新节点池</button>
+        <button onclick="prepareAll()">全部筛选</button>
+        <button class="primary" onclick="copyAll()">复制全部代理</button>
+    </div>
+</div>
+<div class="stats">
+    <div class="stat">
+        <div class="k">在线出口</div>
+        <div class="v">{{stats.online}}<span class="dim" style="font-size:16px"> / {{stats.lines_total}}</span></div>
+        <div class="ok">▲ {{'全部健康' if stats.lines_total and stats.online==stats.lines_total else '部分未就绪' if
+            stats.lines_total else '无线路'}}</div>
+    </div>
+    <div class="stat">
+        <div class="k">平均出口纯净度</div>
+        <div class="v">{{stats.avg_purity}}<span class="dim" style="font-size:16px"> 分</span></div>
+        <div class="{{'ok' if stats.avg_purity>=70 else 'warn'}}">{{'▲ 高纯净区间' if stats.avg_purity>=70 else '纯净度偏低' if
+            stats.avg_purity else '暂无在线出口'}}</div>
+    </div>
+    <div class="stat">
+        <div class="k">节点池存活</div>
+        <div class="v">{{stats.pool_recent}}<span class="dim" style="font-size:16px"> 个</span></div>
+        <div class="dim">{{stats.pool_top}}</div>
+    </div>
+    <div class="stat">
+        <div class="k">探测状态</div>
+        <div class="v">{{stats.pool_recent}}<span class="dim" style="font-size:16px"> / {{stats.pool_size}} 存活</span>
+        </div>
+        <div class="dim">上次刷新 {{stats.pool_mtime}}</div>
+    </div>
+</div>
+<div class="card"><b style="color:#fbbf24">服务器负载</b>
+    <span class="dim">CPU 负载</span> <b>{{stats.load|join(' / ')}}</b>（{{stats.cpus}} 核）
+    <span class="dim">内存</span> <b>{{stats.mem_used_mb}}MB / {{stats.mem_total_mb}}MB</b>（可用 {{stats.mem_avail_mb}}MB）
+    <span class="dim">磁盘</span> <b>{{stats.disk_used_gb}}GB / {{stats.disk_total_gb}}GB</b>（剩
+    {{stats.disk_free_gb}}GB）<br>
+    <span class="dim">已运行</span> <b>{{stats.uptime_days}} 天 {{stats.uptime_hours}} 小时</b>
+</div>
+<div class="grid">
+    {% for s in lines %}
+    <div class="card exit">
+        <span class="cc">{{s.current.country if s.current else (s.line.whitelist[0] if s.line.whitelist else
+            '··')}}</span>
+        <b style="font-size:19px">{{s.line.name}}</b>
+        {% if s.status=='ready' %}<span class="pill">● 在线</span>
+        {% elif s.status=='killswitch' %}<span class="pill warn">● Kill-Switch</span>
+        {% else %}<span class="pill off">● {{s.status}}</span>{% endif %}
+        <div class="dim">代理口 {{s.line.entry_port}} · {{s.current.proto|upper if s.current else ''}} 隧道 ·
+            白名单 {{s.line.whitelist|join(',')}}
+            {% if s.started_at %}· 启动于 {{s.started_at}}{% endif %}</div>
+        {% if s.current %}
+        <div class="bigip">{{s.current.exit_ip}}</div>
+        <div class="dim">节点 {{s.current.host}} · <span class="ok">{{'住宅' if not s.current.hosting and not
+                s.current.proxy_flag else '机房/代理'}}</span>
+            · {{s.current.isp}}</div>
+        <div class="mini">
+            <div>
+                <div class="k">纯净度</div>
+                <div class="v" style="color:#34d399">{{s.current.purity}}</div>
+                <div class="bar"><i style="width:{{s.current.purity}}%"></i></div>
+            </div>
+            <div>
+                <div class="k">共享风险 <span style="float:right">估算</span></div>
+                <div class="v" style="font-size:17px;color:#34d399">{{s.shared[1]}}</div>
+                <div class="bar"><i
+                        style="width:{{20 if s.shared[0]=='low' else 55 if s.shared[0]=='mid' else 90}}%"></i></div>
+            </div>
+            <div>
+                <div class="k">延迟 · 测速 {{s.current.speed_mbps or '-'}} Mbps · 综合分 {{s.current.score or '-'}}</div>
+                <div class="v">{{s.current.latency_ms if s.current.latency_ms is not none else '-'}}<span class="dim" style="font-size:13px"> ms</span></div>
+                <div class="bar"><i style="width:{{[100, (s.current.latency_ms or 0)//10]|min}}%;background:#38bdf8"></i></div>
+            </div>
+        </div>
+        {% else %}<div class="bigip dim">未就绪</div>{% if s.last_exit %}<div class="dim">上次出口 {{s.last_exit.exit_ip or s.last_exit.host}}（已停止）
+        </div>{% endif %}{% endif %}
+        <div class="proxy"><span>socks5://用户:密码@127.0.0.1:{{s.line.entry_port}}</span>
+            <span><button onclick="copyText('socks5://127.0.0.1:{{s.line.entry_port}}')">复制代理</button></span>
+        </div>
+        <p class="dim">选线 白名单 {{s.line.whitelist|join(',')}} · IP 类型 {{'住宅' if s.line.residential_only else '不限'}}
+            · 出口纯净度≥{{s.line.min_purity if s.line.min_purity is not none else '基础'}} · sessions≤{{s.line.max_sessions}}
+            · Kill-Switch {{'开' if s.line.kill_switch else '关'}}</p>
+        {% for e in s.exits if not s.current or e.ep!=s.current.ep %}
+        <p class="dim">热备 {{e.host}} {{e.exit_ip}} {{e.country}} 纯净度 {{e.purity}} {{e.latency_ms}}ms {{e.speed_mbps or
+            '-'}}Mbps · 分 {{e.score or '-'}}
+            <button data-line-id="{{s.line.id}}" data-host="{{e.host}}" onclick="act(this.dataset.lineId,'switch',{host:this.dataset.host},this)">切到此出口</button>
+        </p>
+        {% endfor %}
+        <p><button class="primary" onclick="act('{{s.line.id}}','prepare',{},this)">🎯 挑 IP（自动筛选+热备）</button>
+            <button {{'disabled' if not s.current or s.exits|length<2}}
+                onclick="act('{{s.line.id}}','switch',{},this)">快速切换</button>
+            <button {{'disabled' if not s.current}} onclick="act('{{s.line.id}}','check',{},this)">✓ 检测</button>
+            <button {{'disabled' if not s.current}} onclick="act('{{s.line.id}}','release',{},this)">⏸ 停止</button>
+        </p>
+        {% if s.current and s.current.purity_breakdown %}<details style="margin:6px 0">
+            <summary class="dim">纯净度明细（模式：{{'加权平滑' if s.current.purity_mode!='strict' else '严格封顶'}} · 源：{{s.current.purity_source or '-'}}）</summary>
+            <table>{% for b in s.current.purity_breakdown %}<tr>
+                    <td>{{b.field}}</td>
+                    <td class="{{'ok' if b.delta>=0 else 'bad'}}">{{'+' if b.delta>0 else ''}}{{b.delta}}</td>
+                    <td class="dim">{{b.note}}</td>
+                </tr>{% endfor %}
+            </table>
+        </details>{% endif %}
+        {% if s.attempts %}<details>
+            <summary class="dim">最近筛选记录</summary>
+            <table>{% for a in s.attempts %}<tr>
+                    <td>{{a.host}}</td>
+                    <td>{{a.country}}/{{a.proto}}</td>
+                    <td>sessions {{a.sessions}}</td>
+                    <td>节点纯净度 {{a.pool_purity if a.pool_purity is not none else '-'}}</td>
+                    <td class="{{'ok' if a.result=='ok' else 'bad'}}">{{a.result}}</td>
+                </tr>{% endfor %}
+            </table>
+        </details>{% endif %}
+    </div>
+    {% endfor %}
+</div>
+<pre id="log" class="dim"></pre>
+<script>
+    let busy = false;
+    async function act(id, op, b = {}, btn = null) {
+        busy = true;
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = op === 'prepare' ? '筛选中…（约30秒）' : '处理中…';
+        }
+        log.textContent = op + ' ' + id + ' …';
+        const [s, j] = await post('{{prefix}}/api/lines/' + encodeURIComponent(id) + '/' + op, b);
+        busy = false;
+        if (s >= 400) {
+            log.textContent = '失败: ' + (j.error || s) + '\n' + JSON.stringify(j, null, 1);
+            if (btn) { btn.disabled = false; btn.textContent = '重试'; } return;
+        }
+        log.textContent = JSON.stringify(j, null, 1); setTimeout(() => location.reload(), 900);
+    }
+    async function refreshPool() {
+        busy = true; log.textContent = '刷新节点池…';
+        const [s, j] = await post('{{prefix}}/api/pool/refresh'); busy = false;
+        log.textContent = JSON.stringify(j);
+        if (s < 400) setTimeout(() => location.reload(), 600);
+    }
+    async function prepareAll() {
+        await post('{{prefix}}/api/lines/prepare-all');
+        log.textContent = '全部筛选已启动，稍后刷新'; setTimeout(() => location.reload(), 20000);
+    }
+    function copyAll() { copyText([{% for s in lines %} 'socks5://127.0.0.1:{{s.line.entry_port}}', {% endfor %}].join('\n'));}
+    setTimeout(() => { if (!busy) location.reload(); }, 60000);
+</script>
+{% endblock %}

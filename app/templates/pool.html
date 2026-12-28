@@ -1,0 +1,79 @@
+{% extends "base.html" %}{% block body %}
+<div class="head">
+    <div>
+        <h2>线路节点池 <span class="dim">池 {{pool.pool_size}} · 近1h {{pool.recent_1h}} ·
+                已测纯净度 {{pool.purity_measured_recent}} · 观察 {{pool.oldest_first_seen_age_h}}h</span></h2>
+        <p class="dim">先选线路组，再在本组候选范围内筛选；国家、协议和最大 sessions 自动遵循线路配置。</p>
+    </div>
+    <button type="button" onclick="refreshPool(this)">↻ 刷新节点池</button>
+</div>
+{% include "partials/pool_groups.html" %}
+{% include "partials/pool_filters.html" %}
+{% include "partials/pool_table.html" %}
+<p class="dim">共 {{total}} 条 · 第 {{page}}/{{pages}} 页
+    {% if page>1 %}<a href="{{prefix}}/pool?{{qs}}&page={{page-1}}">‹ 上一页</a>{% endif %}
+    {% if page<pages %}<a href="{{prefix}}/pool?{{qs}}&page={{page+1}}">下一页 ›</a>{% endif %}</p>
+<script>
+    async function speed(btn) {
+        const host = btn.dataset.host;
+        const elid = btn.dataset.target;
+        btn.disabled = true;
+        const el = document.getElementById(elid); el.textContent = '测活+测速中…';
+        const [s, j] = await post('{{prefix}}/api/pool/' + encodeURIComponent(host) + '/speedtest', {});
+        el.textContent = s === 200 ? j.mbps + ' Mbps · 测活 ' + j.probe_ms + 'ms · 出口 ' + j.exit_ip : '失败: ' + (j.error || s);
+        btn.disabled = false;
+    }
+    async function probe(btn) {
+        const host = btn.dataset.host;
+        const proto = btn.dataset.proto || '';
+        const elid = btn.dataset.target;
+        btn.disabled = true;
+        const el = document.getElementById(elid); el.textContent = '测活中…';
+        const [s, j] = await post('{{prefix}}/api/pool/' + encodeURIComponent(host) + '/probe', { proto });
+        el.textContent = s !== 200 ? '失败: ' + (j.error || s) : (j.probe_ms != null ? '测活 ' + j.probe_ms + 'ms' : '测活不通');
+        btn.disabled = false;
+    }
+    async function fav(btn, v) {
+        const host = btn.dataset.host;
+        const proto = btn.dataset.proto || '';
+        const [s, j] = await post('{{prefix}}/api/pool/' + encodeURIComponent(host) + '/favorite', { value: v, proto });
+        if (s === 200) location.reload(); else alert('操作失败: ' + (j.error || s));
+    }
+    async function blk(btn, v) {
+        const host = btn.dataset.host;
+        const proto = btn.dataset.proto || '';
+        if (v && !confirm('拉黑 ' + host + '？采集与候选将排除')) return;
+        const [s, j] = await post('{{prefix}}/api/pool/' + encodeURIComponent(host) + '/block', { value: v, proto });
+        if (s === 200) location.reload(); else alert('操作失败: ' + (j.error || s));
+    }
+    async function pin(btn) {
+        const host = btn.dataset.host;
+        const proto = btn.dataset.proto || '';
+        const selid = btn.dataset.select;
+        const line = document.getElementById(selid).value;
+        if (!confirm('把 ' + host + ' 指定为该线路出口？')) return;
+        btn.disabled = true; btn.textContent = '连接中…';
+        const [s, j] = await post('{{prefix}}/api/lines/' + encodeURIComponent(line) + '/pin', { host: host, proto: proto });
+        alert(s === 200 ? '已指定，出口 ' + (j.current ? j.current.exit_ip : '') : '指定失败: ' + (j.error || s));
+        location.reload();
+    }
+    async function probeBatch(btn) {
+        btn.disabled = true; btn.textContent = '测活中…';
+        const q = new URLSearchParams(location.search); const body = {};
+        for (const k of ['line_id', 'country', 'min_purity', 'seen_max', 'sess_min', 'sess_max', 'score_min', 'score_max', 'proto', 'seen_min', 'flag', 'q']) body[k] = q.get(k) || '';
+        const [s, j] = await post('{{prefix}}/api/pool/probe-batch', body);
+        alert(s === 200 ? '本组测活 ' + j.probed + ' 个，存活 ' + j.alive + '（匹配 ' + j.matched + '）' : '测活失败：' + (j.error || s));
+        location.reload();
+    }
+    async function refreshPool(btn) {
+        btn.disabled = true; btn.textContent = '刷新中…';
+        const [s, j] = await post('{{prefix}}/api/pool/refresh');
+        if (s !== 200) {
+            alert('刷新失败：' + (j.error || s));
+            btn.disabled = false; btn.textContent = '↻ 刷新节点池';
+            return;
+        }
+        location.reload();
+    }
+</script>
+{% endblock %}

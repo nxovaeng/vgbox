@@ -1,0 +1,66 @@
+{% extends "base.html" %}{% block body %}
+<h2>基础配置</h2>
+<div class="card">
+    <form onsubmit="save(this);return false">
+        <h3>国家黑名单（全局）</h3>
+        <p class="dim">黑名单国家不进入节点池、不测纯净度、不测连接/测速。</p>
+        <label>黑名单 <input name="blacklist" value="{{st.blacklist|join(',')}}" placeholder="CN,RU" size="40"></label>
+        <h3>池子与筛选</h3>
+        <label>出口纯净度下限 <input name="min_purity" type="number" min="0" max="100" value="{{st.min_purity}}"></label>
+        <label>IP池每页条数 <input name="pool_per_page" type="number" min="5" max="200" value="{{st.pool_per_page}}"></label>
+        <label>刷新间隔（分钟） <input name="collect_interval_min" type="number" min="1" max="1440"
+                value="{{st.collect_interval_min}}"></label>
+        <p class="dim">刷新间隔改后下一轮收集生效；出口纯净度下限是 IP 池筛选默认值。</p>
+        <h3>多视角拉取源</h3>
+        <p class="dim">官方 CSV 按请求方出口分发不同子集。额外转发源（CF Worker/Vercel 函数，返回官方 CSV 原文）逗号分隔；https 代理（如 ur.io US）填完整代理
+            URL，通过它拉一份美国视角。填 - 清除代理。</p>
+        <label>转发源 URL <input name="extra_csv_urls" value="{{st.extra_csv_urls}}" size="60"
+                placeholder="https://xxx.workers.dev/,https://xxx.vercel.app/api"></label>
+        <label>拉取代理 <input name="fetch_proxy_url" type="password" value="{{st.fetch_proxy_url}}" size="60"
+                placeholder="https://token...:port"></label>
+        <h3>入口默认账号</h3>
+        <label>用户名 <input name="entry_username" value="{{st.entry_username}}"></label>
+        <label>密码 <input name="entry_password" type="password" value="{{st.entry_password}}"></label>
+        <h3>Scamalytics 纯净度</h3>
+        <p class="dim">留空则用 proxycheck/ip-api 兜底；填好后纯净度 = 100 − 欺诈分。key 填 - 可清除已存 key。</p>
+        <label>user <input name="sc_user" value="{{st.scamalytics.user}}"></label>
+        <label>key <input name="sc_key" type="password" value="{{st.scamalytics.key}}"></label>
+        <label>host（api11 美国 / api12 欧洲，注册时选的节点）<input name="sc_host" value="{{st.scamalytics.host}}"></label>
+        <label>每日上限 <input name="sc_daily" type="number" value="{{st.scamalytics.daily_limit}}"></label>
+        <h3>proxycheck 交叉验证</h3>
+        <p class="dim">v3 交叉验证始终开启；填 key 后额度 1000 次/天（无 key 100 次/天）。key 填 - 清除。</p>
+        <label>key <input name="proxycheck_key" type="password" value="{{st.proxycheck_key}}"></label>
+        <h3>ipapi.is 交叉验证（可选）</h3>
+        <p class="dim">免费 key 1000 次/天（ipapi.is 注册）；填好后真实出口多一源交叉，is_proxy/vpn/datacenter 封顶 40。key 填 - 清除。</p>
+        <label>key <input name="ipapi_key" type="password" value="{{st.ipapi_is_key}}"></label>
+        <h3>AbuseIPDB 投诉历史（可选）</h3>
+        <p class="dim">免费 key 1000 次/天（abuseipdb.com 注册）；填好后真实出口多查社区投诉：confidence 高封顶、近 30
+            天钓鱼/入侵类投诉扣分，旧投诉衰减。只查真实出口、不进池扫。key 填 - 清除。</p>
+        <label>key <input name="abuseipdb_key" type="password" value="{{st.abuseipdb_key}}"></label>
+        <h3>面板账号</h3>
+        <p class="dim">安全路径在部署环境变量 PANEL_PATH 设置（改路径需重启）；此处改登录账号密码。</p>
+        <label>用户名 <input name="panel_username" value="{{st.panel_username}}"></label>
+        <label>新密码 <input name="panel_password" type="password" minlength="8" placeholder="空=不改（至少8位）"></label>
+        <br><button class="primary">保存基础配置</button>
+    </form>
+</div>
+<script>
+    async function save(f) {
+        const d = new FormData(f);
+        const [s, j] = await post('{{prefix}}/api/settings', {
+            blacklist: d.get('blacklist'), entry_username: d.get('entry_username'),
+            entry_password: d.get('entry_password'),
+            scamalytics: {
+                user: d.get('sc_user'), key: d.get('sc_key'),
+                host: d.get('sc_host'), daily_limit: parseInt(d.get('sc_daily'))
+            },
+            ipapi_is_key: d.get('ipapi_key'), proxycheck_key: d.get('proxycheck_key'), abuseipdb_key: d.get('abuseipdb_key'), panel_username: d.get('panel_username'),
+            panel_password: d.get('panel_password'),
+            min_purity: parseInt(d.get('min_purity')),
+            pool_per_page: parseInt(d.get('pool_per_page')),
+            collect_interval_min: parseInt(d.get('collect_interval_min')), extra_csv_urls: d.get('extra_csv_urls'), fetch_proxy_url: d.get('fetch_proxy_url')
+        });
+        if (s === 200) { alert('已保存'); location.reload(); } else alert('保存失败: ' + (j.error || s)); return false;
+    }
+</script>
+{% endblock %}

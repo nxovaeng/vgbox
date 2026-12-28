@@ -1,0 +1,192 @@
+{% extends "base.html" %}{% block body %}
+<h2>线路配置</h2>
+<p class="dim">每条线 = 一个入口端口（SOCKS5/HTTP 同口）对应一套出口策略；
+    sing-box 用户态 OpenVPN 连接，Kill-Switch 开启时出口失效自动切断、绝不直连回落。</p>
+{% for s in lines %}{% set l=s.line %}
+<div class="card">
+    <form onsubmit="save(this);return false">
+        <input type="hidden" name="id" value="{{l.id}}">
+        <label>名称 <input name="name" value="{{l.name}}"></label>
+        <label>入口端口 <input name="entry_port" type="number" value="{{l.entry_port}}"></label>
+        <label>启用 <input name="enabled" type="checkbox" {{'checked' if l.enabled}}></label><br>
+        <label>国家白名单 <input name="whitelist" value="{{l.whitelist|join(',')}}" placeholder="必填，如 JP,KR"></label>
+        <span class="dim">黑名单在基础配置（全局）</span><br>
+        <label>住宅限定 <input name="residential_only" type="checkbox" {{'checked' if l.residential_only}}></label>
+        <label>出口纯净度下限 <input name="min_purity" type="number"
+                value="{{l.min_purity if l.min_purity is not none else ''}}" placeholder="空=基础配置"></label>
+        <label>max sessions <input name="max_sessions" type="number" value="{{l.max_sessions}}"></label>
+        <label>协议 <select name="protocols">
+                <option value="udp,tcp" {{'selected' if l.protocols==['udp','tcp']}}>UDP+TCP</option>
+                <option value="udp" {{'selected' if l.protocols==['udp']}}>仅 UDP</option>
+                <option value="tcp" {{'selected' if l.protocols==['tcp']}}>仅 TCP</option>
+            </select></label>
+        <label>热备数 <input name="warm_candidates" type="number" value="{{l.warm_candidates}}"></label><br>
+        <label>Kill-Switch <input name="kill_switch" type="checkbox" {{'checked' if l.kill_switch}}></label>
+        <label>失效自动切换 <input name="auto_switch" type="checkbox" {{'checked' if l.auto_switch}}></label>
+        <label>check_url <input name="check_url" value="{{l.check_url}}" placeholder="https://目标站/"></label>
+        <label>租约秒 <input name="lease_seconds" type="number" value="{{l.lease_seconds}}"></label>
+        <label>模式 <select name="mode">
+                <option value="manual" {{'selected' if l.mode=='manual' }}>手动 prepare+租约</option>
+                <option value="auto" {{'selected' if l.mode=='auto' }}>自动常驻</option>
+            </select></label><br>
+        <label>健康分下限 <input name="min_health" type="number" value="{{l.min_health or 0}}" title="0=不限"></label>
+        <label>只选测活通 <input name="require_probe_ok" type="checkbox" {{'checked' if l.require_probe_ok}}></label>
+        <label>排除运营者 <input name="exclude_operators" value="{{l.exclude_operators or ''}}"
+                placeholder="逗号分隔，如 public-vpn" style="width:220px"></label><br>
+        {% if l.pinned_host %}<span class="warn">手动指定出口：{{l.pinned_host}}</span>
+        <button type="button" data-id="{{l.id}}" onclick="unpin(this.dataset.id)">解除指定</button>
+        <span class="dim">重新挑 IP 会清除指定</span><br>{% endif %}
+        <label>入口账号覆盖 <input name="entry_username" value="{{l.entry_username}}" placeholder="空=全局默认"></label>
+        <label>入口密码覆盖 <input name="entry_password" type="password" placeholder="空=不改/全局"></label><br>
+        {% set pp = l.purity_profile or default_purity_profile %}
+        <details style="margin:10px 0;padding:10px;background:#0c1329;border:1px solid #1c2440;border-radius:10px">
+            <summary style="cursor:pointer;color:#fbbf24">纯净度检测与权重（当前模式：{{'加权平滑' if pp.mode=='weighted' else '严格封顶'}}）</summary>
+            <div style="margin-top:10px">
+                <label>评分模式 <select name="pp_mode">
+                        <option value="weighted" {{'selected' if pp.mode=='weighted'}}>加权平滑（防多源过严）</option>
+                        <option value="strict" {{'selected' if pp.mode=='strict'}}>严格封顶（传统硬阈值）</option>
+                    </select></label>
+                <label>单源系数 <input name="pp_single_factor" type="number" step="0.05" min="0" max="1" value="{{pp.single_source_factor}}" style="width:70px" title="仅1个库标记时按此比例扣分"></label>
+                <label>共识源数 <input name="pp_consensus_n" type="number" min="1" max="5" value="{{pp.consensus_min_sources}}" style="width:60px"></label>
+                <label>旧投诉衰减 <input name="pp_stale_decay" type="number" step="0.05" min="0" max="1" value="{{pp.stale_abuse_decay}}" style="width:70px"></label>
+                <span style="margin-left:8px">
+                    <button type="button" onclick="applyPreset(this.closest('form'),'balanced')">均衡推荐</button>
+                    <button type="button" onclick="applyPreset(this.closest('form'),'relaxed')">宽松防误杀</button>
+                    <button type="button" onclick="applyPreset(this.closest('form'),'strict')">严格住宅</button>
+                </span>
+            </div>
+            <div style="margin-top:8px">
+                <span class="dim">硬封顶覆盖（留空=不封顶，仅共识或特定风险生效）：</span>
+                <label>Tor <input name="pp_cap_tor" type="number" min="0" max="100" value="{{pp.hard_caps.tor if pp.hard_caps.tor is not none else ''}}" style="width:60px"></label>
+                <label>机房共识 <input name="pp_cap_dc" type="number" min="0" max="100" value="{{pp.hard_caps.datacenter_consensus if pp.hard_caps.datacenter_consensus is not none else ''}}" style="width:60px"></label>
+                <label>VPN/代理共识 <input name="pp_cap_vp" type="number" min="0" max="100" value="{{pp.hard_caps.vpn_proxy_consensus if pp.hard_caps.vpn_proxy_consensus is not none else ''}}" style="width:60px"></label>
+                <label>运营商 <input name="pp_cap_op" type="number" min="0" max="100" value="{{pp.hard_caps.operator if pp.hard_caps.operator is not none else ''}}" style="width:60px"></label>
+            </div>
+            <div style="margin-top:10px">
+                <div class="dim" style="margin-bottom:4px">检测源启用与权重（0~5，关闭的源不会消耗额度）：</div>
+                {% for src in purity_sources %}
+                {% set sc = pp.sources.get(src.key, {'enabled': True, 'weight': 1.0}) %}
+                <label style="display:inline-block;margin:2px 10px 2px 0">
+                    <input type="checkbox" name="pp_src_en_{{src.key}}" {{'checked' if sc.enabled}}>
+                    {{src.label}}
+                    <input type="number" step="0.1" min="0" max="5" name="pp_src_w_{{src.key}}" value="{{sc.weight}}" style="width:60px" title="{{src.desc}}">
+                </label>
+                {% endfor %}
+            </div>
+            <div style="margin-top:10px">
+                <div class="dim" style="margin-bottom:4px">IP 性质字段启用与权重（扣分 0~100，加分 0~30）：</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px">
+                {% for f in purity_fields %}
+                {% set fc = pp.fields.get(f.key, {'enabled': True, 'weight': f.default}) %}
+                <label style="margin:0;display:flex;align-items:center;justify-content:space-between;background:#101830;padding:4px 8px;border-radius:6px">
+                    <span><input type="checkbox" name="pp_fld_en_{{f.key}}" {{'checked' if fc.enabled}}> {{f.label}}</span>
+                    <input type="number" min="0" max="{{30 if f.kind=='bonus' else 100}}" name="pp_fld_w_{{f.key}}" value="{{fc.weight}}" style="width:64px">
+                </label>
+                {% endfor %}
+                </div>
+            </div>
+        </details>
+        <button>保存</button>
+        <button type="button" class="danger" data-id="{{l.id}}" onclick="del(this.dataset.id)">删除</button>
+        <span class="dim">状态 {{s.status}}{% if s.current %} · {{s.current.exit_ip}} {{s.current.country}}{% endif
+            %}</span>
+    </form>
+</div>
+{% endfor %}
+<div class="card"><button onclick="add()">+ 新增线路</button></div>
+<script>
+    const PURITY_PRESETS = {{purity_presets|tojson}};
+    const PURITY_SOURCE_KEYS = {{purity_sources|map(attribute='key')|list|tojson}};
+    const PURITY_FIELD_KEYS = {{purity_fields|map(attribute='key')|list|tojson}};
+    function applyPreset(f, name) {
+        const p = PURITY_PRESETS[name];
+        if (!p) return;
+        f.elements.pp_mode.value = p.mode;
+        f.elements.pp_single_factor.value = p.single_source_factor;
+        f.elements.pp_consensus_n.value = p.consensus_min_sources;
+        f.elements.pp_stale_decay.value = p.stale_abuse_decay;
+        f.elements.pp_cap_tor.value = p.hard_caps.tor ?? '';
+        f.elements.pp_cap_dc.value = p.hard_caps.datacenter_consensus ?? '';
+        f.elements.pp_cap_vp.value = p.hard_caps.vpn_proxy_consensus ?? '';
+        f.elements.pp_cap_op.value = p.hard_caps.operator ?? '';
+        for (const k of PURITY_SOURCE_KEYS) {
+            const sc = p.sources[k] || { enabled: true, weight: 1 };
+            f.elements['pp_src_en_' + k].checked = !!sc.enabled;
+            f.elements['pp_src_w_' + k].value = sc.weight;
+        }
+        for (const k of PURITY_FIELD_KEYS) {
+            const fc = p.fields[k] || { enabled: true, weight: 0 };
+            f.elements['pp_fld_en_' + k].checked = !!fc.enabled;
+            f.elements['pp_fld_w_' + k].value = fc.weight;
+        }
+    }
+    function collect(f) {
+        const d = new FormData(f); const o = {};
+        for (const [k, v] of d) {
+            if (!k.startsWith('pp_')) o[k] = v;
+        }
+        for (const k of ['enabled', 'residential_only', 'kill_switch', 'auto_switch', 'require_probe_ok'])
+            o[k] = f.elements[k].checked;
+        for (const k of ['entry_port', 'min_purity', 'max_sessions', 'warm_candidates', 'lease_seconds', 'min_health']) {
+            const parsed = parseInt(o[k], 10);
+            o[k] = Number.isNaN(parsed) ? null : parsed;
+        }
+        o.protocols = o.protocols.split(',');
+        const optInt = (el) => {
+            const v = (el.value || '').trim();
+            if (v === '') return null;
+            const n = parseInt(v, 10);
+            return Number.isNaN(n) ? null : n;
+        };
+        const sources = {};
+        for (const k of PURITY_SOURCE_KEYS) {
+            sources[k] = {
+                enabled: f.elements['pp_src_en_' + k].checked,
+                weight: parseFloat(f.elements['pp_src_w_' + k].value) || 0,
+            };
+        }
+        const fields = {};
+        for (const k of PURITY_FIELD_KEYS) {
+            fields[k] = {
+                enabled: f.elements['pp_fld_en_' + k].checked,
+                weight: parseInt(f.elements['pp_fld_w_' + k].value, 10) || 0,
+            };
+        }
+        o.purity_profile = {
+            mode: f.elements.pp_mode.value,
+            single_source_factor: parseFloat(f.elements.pp_single_factor.value),
+            consensus_min_sources: parseInt(f.elements.pp_consensus_n.value, 10),
+            stale_abuse_decay: parseFloat(f.elements.pp_stale_decay.value),
+            hard_caps: {
+                tor: optInt(f.elements.pp_cap_tor),
+                datacenter_consensus: optInt(f.elements.pp_cap_dc),
+                vpn_proxy_consensus: optInt(f.elements.pp_cap_vp),
+                operator: optInt(f.elements.pp_cap_op),
+            },
+            sources,
+            fields,
+        };
+        return o;
+    }
+    async function save(f) {
+        const [s, j] = await post('{{prefix}}/api/lines', collect(f));
+        if (s === 200) { alert('已保存（运行中线路已停止，重新挑 IP 生效）'); location.reload(); } else alert('保存失败: ' + (j.error || s)); return false;
+    }
+    async function unpin(id) {
+        const [s, j] = await post('{{prefix}}/api/lines/' + encodeURIComponent(id) + '/unpin', {});
+        if (s === 200) location.reload(); else alert('解除失败: ' + (j.error || s));
+    }
+    async function del(id) {
+        if (!confirm('删除这条线？')) return;
+        const [s, j] = await post('{{prefix}}/api/lines/' + encodeURIComponent(id) + '/delete');
+        if (s === 200) location.reload(); else alert('删除失败: ' + (j.error || s));
+    }
+    async function add() {
+        const [s, j] = await post('{{prefix}}/api/lines', {
+            name: '新线路',
+            entry_port: Math.max(11079, ...[...document.querySelectorAll('input[name=entry_port]')].map(i => parseInt(i.value, 10) || 0)) + 1, whitelist: ['JP']
+        });
+        if (s === 200) location.reload(); else alert('新增失败: ' + (j.error || s));
+    }
+</script>
+{% endblock %}

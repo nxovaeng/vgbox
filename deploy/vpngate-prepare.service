@@ -1,0 +1,25 @@
+[Unit]
+Description=VPNGate clean-IP prepare API (userspace sing-box OpenVPN)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vpngate-prepare
+Group=vpngate-prepare
+WorkingDirectory=/opt/vpngate-prepare
+EnvironmentFile=/etc/vpngate-prepare.env
+Environment=SINGBOX_BIN=/opt/vpngate-prepare/sing-box
+Environment=WORK_DIR=/var/lib/vpngate-prepare
+ExecStart=/opt/vpngate-prepare/venv/bin/uvicorn app:app --app-dir /opt/vpngate-prepare/app --host 127.0.0.1 --port 18080
+Restart=on-failure
+RestartSec=5
+StateDirectory=vpngate-prepare
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/vpngate-prepare
+
+[Install]
+WantedBy=multi-user.target

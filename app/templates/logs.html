@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<h2>事件日志</h2>
+<div class="card">
+    <table>
+        <tr>
+            <th>时间</th>
+            <th>线路</th>
+            <th>事件</th>
+        </tr>
+        {% for e in events %}<tr>
+            <td>{{e.t}}</td>
+            <td>{{e.line}}</td>
+            <td>{{e.msg}}</td>
+        </tr>{% endfor %}
+        {% if not events %}<tr>
+            <td colspan="3">暂无事件</td>
+        </tr>{% endif %}
+    </table>
+</div>
+<h2>sing-box 日志（每线尾部 30 行）</h2>
+{% for name, log in singbox_logs.items() %}
+<div class="card">
+    <h3>{{name}}</h3>
+    <pre style="white-space:pre-wrap;word-break:break-all;font-size:12px">{{log}}</pre>
+</div>
+{% endfor %}
+{% endblock %}

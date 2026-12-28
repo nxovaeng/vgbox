@@ -1,0 +1,185 @@
+"""Unit tests for panel config, validation, masking, and template rendering."""
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from jinja2 import Environment, FileSystemLoader
+
+APP_DIR = Path(__file__).resolve().parent.parent / "app"
+if str(APP_DIR) not in sys.path:
+    sys.path.append(str(APP_DIR))
+
+from panel import config as panel_config  # noqa: E402
+from panel import lines_config  # noqa: E402
+
+
+class PanelLogicTests(unittest.TestCase):
+    def test_password_hashing_and_verification(self):
+        digest = panel_config.hash_pw("correct-horse-battery-staple")
+        self.assertTrue(digest.startswith("pbkdf2$"))
+        self.assertTrue(panel_config.check_pw("correct-horse-battery-staple", digest))
+        self.assertFalse(panel_config.check_pw("wrong-password", digest))
+        self.assertFalse(panel_config.check_pw("x", "malformed"))
+
+    def test_mask_settings_hides_all_secrets_including_proxy_url(self):
+        raw = {
+            "ipapi_is_key": "k1",
+            "proxycheck_key": "k2",
+            "abuseipdb_key": "k3",
+            "entry_password": "pw",
+            "fetch_proxy_url": "https://secret-token:8443",
+            "scamalytics": {"user": "u", "key": "sk", "host": "api12.scamalytics.com", "daily_limit": 100},
+            "panel_password_hash": "pbkdf2$abc$def",
+            "api_token": "tok",
+        }
+        masked = panel_config.mask_settings(raw)
+        for field in ("ipapi_is_key", "proxycheck_key", "abuseipdb_key", "entry_password", "fetch_proxy_url"):
+            self.assertEqual(masked[field], "***")
+        self.assertEqual(masked["scamalytics"]["key"], "***")
+        self.assertEqual(masked["scamalytics"]["user"], "u")
+        self.assertNotIn("panel_password_hash", masked)
+        self.assertNotIn("api_token", masked)
+
+    def test_normalize_line_validates_id_and_check_url(self):
+        with self.assertRaises(ValueError):
+            lines_config.normalize_line({"id": "../evil", "whitelist": ["JP"]})
+        with self.assertRaises(ValueError):
+            lines_config.normalize_line({"whitelist": ["JP"], "check_url": "javascript:alert(1)"})
+        with self.assertRaises(ValueError):
+            lines_config.normalize_line({"whitelist": []})
+        with self.assertRaises(ValueError):
+            lines_config.normalize_line({"whitelist": ["JP"], "entry_username": "u"})
+
+        line = lines_config.normalize_line({
+            "id": "jp_1",
+            "name": "JP Main",
+            "whitelist": "jp, kr",
+            "check_url": "https://example.com/",
+            "entry_port": 11080,
+            "purity_profile": {
+                "mode": "weighted",
+                "single_source_factor": 1.8,  # clamped to 1.0
+                "consensus_min_sources": 9,   # clamped to 5
+                "sources": {"ip-api": {"enabled": True, "weight": 2.5}},
+                "fields": {"vpn": {"enabled": False, "weight": 150}},  # clamped to 100
+                "hard_caps": {"operator": ""},
+            },
+        })
+        self.assertEqual(line["id"], "jp_1")
+        self.assertEqual(line["whitelist"], ["JP", "KR"])
+        self.assertNotIn("blacklist", line)
+        pp = line["purity_profile"]
+        self.assertEqual(pp["single_source_factor"], 1.0)
+        self.assertEqual(pp["consensus_min_sources"], 5)
+        self.assertEqual(pp["sources"]["ip-api"]["weight"], 2.5)
+        self.assertFalse(pp["fields"]["vpn"]["enabled"])
+        self.assertEqual(pp["fields"]["vpn"]["weight"], 100)
+        self.assertIsNone(pp["hard_caps"]["operator"])
+
+    def test_session_record_rejects_legacy_float_and_prunes_expired(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_file = panel_config.SESSIONS_FILE
+            orig_sessions = dict(panel_config.sessions)
+            try:
+                panel_config.SESSIONS_FILE = Path(tmp) / "sessions.json"
+                panel_config.SESSIONS_FILE.write_text(
+                    '{"valid": {"created": 9999999999, "csrf": "tok"}, "legacy": 9999999999, "expired": {"created": 1, "csrf": "old"}}'
+                )
+                loaded = panel_config.load_sessions()
+                self.assertIn("valid", loaded)
+                self.assertNotIn("legacy", loaded)
+                self.assertNotIn("expired", loaded)
+            finally:
+                panel_config.SESSIONS_FILE = orig_file
+                panel_config.sessions.clear()
+                panel_config.sessions.update(orig_sessions)
+
+    def test_templates_parse_and_render_with_none_fields(self):
+        env = Environment(
+            loader=FileSystemLoader(str(APP_DIR / "templates")),
+            autoescape=True,
+        )
+        # Ensure all templates compile cleanly with Jinja2.
+        for tmpl_path in (APP_DIR / "templates").rglob("*.html"):
+            rel = str(tmpl_path.relative_to(APP_DIR / "templates")).replace(os.sep, "/")
+            env.get_template(rel)
+
+        # Render dashboard with last_exit containing only host (no exit_ip) and latency_ms=None.
+        dash = env.get_template("dashboard.html").render(
+            prefix="",
+            csrf_token="csrf123",
+            stats={
+                "lines_total": 1, "online": 1, "avg_purity": 80,
+                "pool_recent": 5, "pool_size": 10, "pool_top": "JP 5",
+                "pool_mtime": "now", "load": [0.1, 0.2, 0.3], "cpus": 2,
+                "mem_used_mb": 100, "mem_total_mb": 1000, "mem_avail_mb": 900,
+                "disk_used_gb": 1, "disk_total_gb": 10, "disk_free_gb": 9,
+                "uptime_days": 1, "uptime_hours": 2,
+            },
+            lines=[
+                {
+                    "line": {
+                        "id": "jp", "name": "JP", "entry_port": 11080,
+                        "whitelist": ["JP"], "residential_only": True,
+                        "min_purity": 60, "max_sessions": 150, "kill_switch": True,
+                    },
+                    "status": "stopped",
+                    "current": None,
+                    "last_exit": {"host": "old-host"},
+                    "exits": [],
+                    "attempts": [],
+                    "started_at": "",
+                }
+            ],
+        )
+        self.assertIn("old-host", dash)
+        self.assertIn('name="csrf-token" content="csrf123"', dash)
+
+        # Render pool_table with score=None and seen_ago_min=None.
+        tbl = env.get_template("partials/pool_table.html").render(
+            rows=[{
+                "host": "h'quote", "ip": "1.2.3.4", "country": "JP", "proto": "udp",
+                "purity": None, "sessions": 0, "seen_ago_min": None,
+                "uptime_h": None, "total_users": None, "score": None,
+                "ovpn": {"port": 1194}, "speed_bps": None, "total_traffic": None,
+                "log_type": None, "operator": None, "age_h": 1.0,
+                "seen_count": 1, "tier": "warm", "health": 50, "probe_ms": None,
+                "favorite": False, "manual_block": False, "has_config": True,
+            }],
+            lines=[{"id": "jp", "name": "JP"}],
+            selected_line=None,
+        )
+        self.assertIn("0.0万", tbl)
+        self.assertNotIn("onclick=\"speed('h'quote'", tbl)
+        self.assertIn('data-host="h&#39;quote"', tbl)
+
+        # Render lines.html with purity profile controls.
+        from vgcore import (
+            DEFAULT_PURITY_PROFILE,
+            PURITY_FIELDS_META,
+            PURITY_PRESETS,
+            PURITY_SOURCES_META,
+        )
+        lines_html = env.get_template("lines.html").render(
+            prefix="",
+            csrf_token="csrf123",
+            lines=[{
+                "line": lines_config.default_lines()[0],
+                "status": "stopped",
+                "current": None,
+            }],
+            purity_sources=PURITY_SOURCES_META,
+            purity_fields=PURITY_FIELDS_META,
+            purity_presets=PURITY_PRESETS,
+            default_purity_profile=DEFAULT_PURITY_PROFILE,
+        )
+        self.assertIn("纯净度检测与权重", lines_html)
+        self.assertIn("pp_src_en_ip-api", lines_html)
+        self.assertIn("pp_fld_w_datacenter", lines_html)
+
+
+if __name__ == "__main__":
+    unittest.main()
