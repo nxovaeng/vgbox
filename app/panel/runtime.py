@@ -118,7 +118,7 @@ def _prepare_line(line, pinned_node=None):
     if not sticky:
         sticky = _load_last_exits().get(line["id"])
     if pinned_node is None and line.get("pinned_host"):
-        pinned_node = lines_config.pool_node(line["pinned_host"])
+        pinned_node = lines_config.pool_node(line["pinned_host"], line.get("pinned_proto") or None)
     if pinned_node is not None:
         sticky = pinned_node["host"]
         stop_line(line["id"])

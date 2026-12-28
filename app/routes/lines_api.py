@@ -129,7 +129,7 @@ def register(router: APIRouter):
                 {"error": f"节点国家 {node['country']} 不在该线路白名单"},
                 status_code=400,
             )
-        lines_config.set_pinned(line_id, node["host"])
+        lines_config.set_pinned(line_id, node["host"], node.get("proto") or node["ovpn"].get("proto") or "")
         code, obj = runtime.prepare_line(lines_config.get_line(line_id), pinned_node=node)
         return JSONResponse(obj, status_code=code)
 

@@ -180,3 +180,23 @@ class PanelLogicTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinnedProtoTests(unittest.TestCase):
+    def test_normalize_line_keeps_pinned_proto_and_clears_without_host(self):
+        line = lines_config.normalize_line(
+            {"whitelist": ["US"], "pinned_host": "vpn.example", "pinned_proto": "TCP"}
+        )
+        self.assertEqual(line["pinned_host"], "vpn.example")
+        self.assertEqual(line["pinned_proto"], "tcp")
+        line = lines_config.normalize_line(
+            {"whitelist": ["US"], "pinned_host": "", "pinned_proto": "tcp"}
+        )
+        self.assertEqual(line["pinned_proto"], "")
+
+    def test_normalize_line_preserves_existing_pin_on_form_save(self):
+        existing = lines_config.normalize_line(
+            {"id": "us", "whitelist": ["US"], "pinned_host": "h", "pinned_proto": "udp"}
+        )
+        line = lines_config.normalize_line({"whitelist": ["US"]}, existing=existing)
+        self.assertEqual((line["pinned_host"], line["pinned_proto"]), ("h", "udp"))

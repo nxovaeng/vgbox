@@ -33,7 +33,7 @@
         <label>只选测活通 <input name="require_probe_ok" type="checkbox" {{'checked' if l.require_probe_ok}}></label>
         <label>排除运营者 <input name="exclude_operators" value="{{l.exclude_operators or ''}}"
                 placeholder="逗号分隔，如 public-vpn" style="width:220px"></label><br>
-        {% if l.pinned_host %}<span class="warn">手动指定出口：{{l.pinned_host}}</span>
+        {% if l.pinned_host %}<span class="warn">手动指定出口：{{l.pinned_host}}{% if l.pinned_proto %} ({{l.pinned_proto}}){% endif %}</span>
         <button type="button" data-id="{{l.id}}" onclick="unpin(this.dataset.id)">解除指定</button>
         <span class="dim">重新挑 IP 会清除指定</span><br>{% endif %}
         <label>入口账号覆盖 <input name="entry_username" value="{{l.entry_username}}" placeholder="空=全局默认"></label>

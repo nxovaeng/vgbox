@@ -35,6 +35,7 @@ def default_lines():
             "require_probe_ok": False,
             "exclude_operators": "",
             "pinned_host": "",
+            "pinned_proto": "",
             "entry_username": "",
             "entry_password": "",
             "purity_profile": config.core.normalize_purity_profile(),
@@ -59,6 +60,7 @@ def default_lines():
             "require_probe_ok": False,
             "exclude_operators": "",
             "pinned_host": "",
+            "pinned_proto": "",
             "entry_username": "",
             "entry_password": "",
             "purity_profile": config.core.normalize_purity_profile(),
@@ -79,6 +81,7 @@ def load_lines():
                 ln.setdefault("require_probe_ok", False)
                 ln.setdefault("exclude_operators", "")
                 ln.setdefault("pinned_host", "")
+                ln.setdefault("pinned_proto", "")
                 ln["purity_profile"] = config.core.normalize_purity_profile(
                     ln.get("purity_profile")
                 )
@@ -96,11 +99,12 @@ def get_line(line_id):
     return next((l for l in load_lines() if l["id"] == line_id), None)
 
 
-def set_pinned(line_id, host):
+def set_pinned(line_id, host, proto=""):
     lines = load_lines()
     for ln in lines:
         if ln["id"] == line_id:
             ln["pinned_host"] = host or ""
+            ln["pinned_proto"] = (str(proto or "").lower()[:16] if host else "")
     save_lines(lines)
 
 
@@ -165,8 +169,12 @@ def normalize_line(raw, existing=None):
     line["exclude_operators"] = str(raw.get("exclude_operators") or "")[:200]
     if "pinned_host" in raw:
         line["pinned_host"] = str(raw.get("pinned_host") or "")[:80]
+        line["pinned_proto"] = str(raw.get("pinned_proto") or "").lower()[:16]
     else:
         line["pinned_host"] = str(line.get("pinned_host") or "")
+        line["pinned_proto"] = str(line.get("pinned_proto") or "").lower()[:16]
+    if not line["pinned_host"]:
+        line["pinned_proto"] = ""
     line["entry_username"] = str(raw.get("entry_username") or "")[:64]
     if raw.get("entry_password"):
         line["entry_password"] = str(raw["entry_password"])[:128]
@@ -239,6 +247,7 @@ def pool_node(host, proto=None):
         return None
     return {
         "host": e["host"],
+        "proto": e.get("proto") or e["ovpn"].get("proto") or "",
         "ip": e.get("ip"),
         "country": e["country"],
         "sessions": e.get("sessions") or 0,

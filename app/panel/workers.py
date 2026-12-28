@@ -61,9 +61,17 @@ def _health_line(line):
             config.log_event(line["name"], "租约到期，停止")
             runtime.stop_line(line["id"])
             return
+        # Pinned manual lines restore after a failure/kill-switch, but not
+        # after lease expiry or an explicit release (both leave no/ stopped
+        # runtime); restart restore is handled by auto_start below.
+        pinned_restore = bool(line.get("pinned_host")) and rt.get("status") in (
+            "failed",
+            "down",
+            "killswitch",
+        )
         if (
-            line.get("mode") == "auto"
-            and line["enabled"]
+            line["enabled"]
+            and (line.get("mode") == "auto" or pinned_restore)
             and rt.get("status") != "ready"
         ):
             delay = min(60 * 2 ** rt.get("retry_fails", 0), 900)
@@ -157,7 +165,7 @@ def start_background_workers():
     def auto_start():
         time.sleep(3)
         for line in lines_config.load_lines():
-            if line["enabled"] and line.get("mode") == "auto":
+            if line["enabled"] and (line.get("mode") == "auto" or line.get("pinned_host")):
                 try:
                     runtime.prepare_line(line)
                 except Exception:
