@@ -12,8 +12,8 @@ APP_DIR = Path(__file__).resolve().parent.parent / "app"
 if str(APP_DIR) not in sys.path:
     sys.path.append(str(APP_DIR))
 
-from panel import config as panel_config  # noqa: E402
-from panel import lines_config  # noqa: E402
+from app.panel import config as panel_config  # noqa: E402
+from app.panel import lines_config  # noqa: E402
 
 
 class PanelLogicTests(unittest.TestCase):

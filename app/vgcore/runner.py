@@ -1,4 +1,4 @@
-"""Standalone single-instance sing-box lifecycle for `prepare.py serve`."""
+"""sing-box lifecycle helpers for the vgbox FastAPI application."""
 
 import json
 import os

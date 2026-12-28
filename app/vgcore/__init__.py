@@ -15,7 +15,6 @@ from .ovpn import (
     switch_selector,
 )
 from .pool_store import (
-    collect_once,
     delete_countries,
     get_node,
     load_pool,
@@ -28,6 +27,8 @@ from .pool_store import (
     save_pool,
     update_node,
 )
+from . import collection
+from .collection import collect_once, collector
 from .probe import preprobe, probe_endpoint, probe_sweep
 from .purity import (
     ABUSE_BAD_CATEGORIES,
@@ -55,6 +56,7 @@ from .state import toint
 
 __all__ = [
     "state",
+    "collection",
     "toint",
     "parse_ovpn",
     "build_endpoint",
@@ -77,6 +79,7 @@ __all__ = [
     "merge_pool",
     "pool_summary",
     "collect_once",
+    "collector",
     "parse_csv",
     "fetch_mirror_nodes",
     "fetch_nodes",

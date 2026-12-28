@@ -2,7 +2,7 @@
 """VPNGate clean-exit lines FastAPI entry point.
 
 Supports both:
-  - `uvicorn app:app --app-dir app` (used by deploy/vpngate-prepare.service)
+  - `uvicorn app:app --app-dir app` (used by deploy/vgbox.service)
   - `uvicorn app.app:app` (from repository root)
 """
 
@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 
 from panel import config, lines_config, workers  # noqa: E402
-from panel.routes import (  # noqa: E402
+from routes import (  # noqa: E402
     auth as auth_routes,
     lines_api,
     pages,
@@ -42,7 +42,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="vpngate-prepare", lifespan=lifespan)
+app = FastAPI(title="vgbox", lifespan=lifespan)
 
 
 @app.middleware("http")

@@ -26,28 +26,14 @@ def log_collect():
         )
 
 
-def refresh_pool():
+def prepare_collection():
     countries = sorted({c for l in lines_config.load_lines() for c in l["whitelist"]})
     if countries:
         config.core.state.POOL_COUNTRIES = countries
-    config.core.collect_once()
+
+
+def refresh_pool():
     log_collect()
-
-
-def collector():
-    while True:
-        try:
-            refresh_pool()
-        except Exception:
-            pass
-        waited = 0
-        while (
-            waited
-            < max(1, config.core.toint(config.SETTINGS.get("collect_interval_min"), 30))
-            * 60
-        ):
-            time.sleep(5)
-            waited += 5
 
 
 def health():
@@ -151,7 +137,19 @@ def _health_line(line):
 
 
 def start_background_workers():
-    threading.Thread(target=collector, daemon=True).start()
+    interval_min = max(
+        1,
+        config.core.toint(config.SETTINGS.get("collect_interval_min"), 30),
+    )
+    threading.Thread(
+        target=config.core.collection.collector,
+        kwargs={
+            "before_collect": prepare_collection,
+            "on_collect": refresh_pool,
+            "interval": interval_min * 60,
+        },
+        daemon=True,
+    ).start()
     threading.Thread(target=health, daemon=True).start()
 
     def auto_start():

@@ -7,8 +7,8 @@ import tempfile
 import time
 import unittest
 
-import app.prepare
-from vgcore import (
+import app.prepare as prepare
+from app.vgcore import (
     PURITY_PRESETS,
     fetch,
     is_source_enabled,
@@ -19,7 +19,6 @@ from vgcore import (
     runner,
     score_exit,
     score_exit_detail,
-    server,
     state,
 )
 
@@ -183,12 +182,6 @@ class CoreFacadeTests(unittest.TestCase):
         self.assertEqual(detail["score"], 100)
         self.assertEqual(detail["used_sources"], ["ipapi.is"])
         self.assertEqual(detail["mode"], "weighted")
-
-    def test_standalone_dashboard_uses_template_file(self):
-        html = server.render_dashboard()
-        self.assertIn("<!doctype html>", html.lower())
-        self.assertNotIn("innerHTML", html)
-        self.assertNotIn("localStorage.", html)
 
     def test_do_switch_handles_missing_current_gracefully(self):
         class DummyProc:

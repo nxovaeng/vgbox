@@ -157,10 +157,8 @@ def _source_label(url):
     return parsed.netloc or url[:40]
 
 
-def fetch_nodes():
+def fetch_nodes(pool_size=None):
     """Multi-viewpoint fetch: direct + extra forwarders + https-proxy + mirror."""
-    from .pool_store import pool_count
-
     nodes, seen = [], {}
     stats = {}
 
@@ -208,7 +206,7 @@ def fetch_nodes():
             merge(batch)
 
     # Mirror rolling pool: initial import only (pool < 300).
-    if pool_count() >= 300:
+    if pool_size is not None and pool_size >= 300:
         stats["_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         stats["_merged"] = len(nodes)
         state.set_last_fetch(stats)

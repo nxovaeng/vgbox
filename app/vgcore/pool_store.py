@@ -1,4 +1,4 @@
-"""SQLite-backed observed node pool storage and collection orchestration."""
+"""SQLite-backed observed node pool storage."""
 
 import json
 import os
@@ -6,9 +6,6 @@ import sqlite3
 import time
 
 from . import state
-from .fetch import fetch_nodes
-from .probe import probe_sweep
-from .purity import purity_sweep
 
 _POOL_COLS = [
     "host", "proto", "ip", "country", "sessions", "ping", "score",
@@ -416,57 +413,6 @@ def merge_pool(pool, nodes, now=None):
         or e.get("favorite")
         or e.get("manual_block")
     }
-
-
-def collect_once():
-    """Fetch, enrich, and persist pool without holding pool_lock during network I/O."""
-    with state._collect_lock:
-        blocked_hosts, blocked_ips = manual_blocked()
-        blacklist = set(state.BLACKLIST)
-        nodes = [
-            n
-            for n in fetch_nodes()
-            if (n.get("country") or "").upper() not in blacklist
-            and n["host"] not in blocked_hosts
-            and n.get("ip") not in blocked_ips
-        ]
-        pool = merge_pool(load_pool(), nodes)
-        pool = {
-            k: e for k, e in pool.items() if (e.get("country") or "").upper() not in blacklist
-        }
-        try:
-            purity_sweep(pool)
-        except Exception:
-            pass  # sweep is best-effort; snapshot still counts
-        try:
-            probe_sweep(pool)
-        except Exception:
-            pass
-        # Preserve any favorite/manual_block or blacklist updates made while sweeping.
-        with state.pool_lock:
-            current_blacklist = set(state.BLACKLIST)
-            con = _db()
-            try:
-                marks = {
-                    f"{r['host']}|{r['proto']}": (bool(r["favorite"]), bool(r["manual_block"]))
-                    for r in con.execute(
-                        "SELECT host, proto, favorite, manual_block FROM nodes"
-                        " WHERE favorite=1 OR manual_block=1"
-                    )
-                }
-            finally:
-                con.close()
-            for key, (fav, blk) in marks.items():
-                if key in pool:
-                    pool[key]["favorite"] = fav
-                    pool[key]["manual_block"] = blk
-            pool = {
-                k: e
-                for k, e in pool.items()
-                if (e.get("country") or "").upper() not in current_blacklist
-            }
-            save_pool(pool)
-        return pool
 
 
 def pool_summary(pool=None):

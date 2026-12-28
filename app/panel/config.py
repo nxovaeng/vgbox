@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 import vgcore as core  # noqa: E402
 
 APP_DIR = Path(__file__).resolve().parent.parent
-WORK = Path(os.environ.get("WORK_DIR", Path.home() / ".vpngate-prepare"))
+WORK = Path(os.environ.get("WORK_DIR", Path.home() / ".vgbox"))
 TOKEN = os.environ.get("PREPARE_TOKEN", "")
 SINGBOX = os.environ.get("SINGBOX_BIN", "sing-box")
 LINES_FILE = WORK / "lines.json"

@@ -8,7 +8,7 @@ import threading
 import urllib.request
 
 SINGBOX = os.environ.get("SINGBOX_BIN", "sing-box")
-WORK = os.environ.get("WORK_DIR", os.path.expanduser("~/.vpngate-prepare"))
+WORK = os.environ.get("WORK_DIR", os.path.expanduser("~/.vgbox"))
 PROXY_PORT = int(os.environ.get("PROXY_PORT", "11080"))
 API_BIND = os.environ.get("API_BIND", "127.0.0.1")
 API_PORT = int(os.environ.get("API_PORT", "18080"))

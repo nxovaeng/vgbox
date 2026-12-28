@@ -261,7 +261,11 @@ def shared_risk(sessions_count, purity_score):
 
 
 def server_stats(line_status_fn):
-    load = os.getloadavg()
+    load = (
+        os.getloadavg()
+        if hasattr(os, "getloadavg")
+        else (0.0, 0.0, 0.0)
+    )
     mem = {}
     try:
         for ln in Path("/proc/meminfo").read_text().splitlines():

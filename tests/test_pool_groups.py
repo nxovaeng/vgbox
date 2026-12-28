@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import app.prepare
+import app.prepare as prepare
 from app.pool_groups import group_navigation, line_scope, session_ceiling
 
 

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""prepare API facade: delegates to the modular stdlib-only `vgcore` package.
-
-Preserves backward compatibility for `import prepare`, `python3 prepare.py serve`,
-and `python3 prepare.py --self-test`.
-"""
+"""Compatibility facade for importing the modular stdlib-only `vgcore` package."""
 
 import sys
 import types
@@ -25,6 +21,7 @@ from vgcore import (
     check_purity_scamalytics,
     clash,
     collect_once,
+    collector,
     delete_countries,
     fetch_mirror_nodes,
     fetch_nodes,
@@ -70,8 +67,6 @@ from vgcore.runner import (
     try_candidates,
     verify_exit,
 )
-from vgcore.server import Handler, collector, render_dashboard, self_test, serve
-
 _STATE_ATTRS = frozenset(
     {
         "SINGBOX",
@@ -124,9 +119,4 @@ if __name__ != "__main__":
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
-        self_test()
-    elif len(sys.argv) > 1 and sys.argv[1] == "serve":
-        serve()
-    else:
-        print(__doc__)
+    print(__doc__)
