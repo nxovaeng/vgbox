@@ -86,13 +86,16 @@ def line_status(line):
     }
 
 
+_prepare_global_lock = threading.Lock()
+
+
 def prepare_line(line, pinned_node=None):
     with lock:
         if line["id"] in preparing:
             return 409, {"ready": False, "error": "already preparing"}
         preparing.add(line["id"])
     try:
-        with line_lock(line["id"]):
+        with _prepare_global_lock, line_lock(line["id"]):
             return _prepare_line(line, pinned_node=pinned_node)
     except Exception as e:
         with lock:
@@ -151,7 +154,7 @@ def _prepare_line(line, pinned_node=None):
             }
         return 200, {"ready": True, "pinned": sticky, **line_status(line)}
 
-    all_nodes = config.core.fetch_nodes()
+    all_nodes = config.core.fetch_nodes(pool_size=config.core.pool_count())
     cand = lines_config.rank_line(line, all_nodes, config.core.load_pool())
     if sticky and not any(n["host"] == sticky for n in cand):
         prev_node = next((n for n in all_nodes if n["host"] == sticky), None)
@@ -191,6 +194,8 @@ def _prepare_line(line, pinned_node=None):
     for att in attempts:
         if att["result"] == "endpoint not ready in time":
             config.core.record_dial_fail(att["host"], att.get("proto"))
+        elif att["result"] == "ok":
+            config.core.record_dial_ok(att["host"], att.get("proto"))
     if not proc:
         config.log_event(line["name"], f"筛选失败，{len(attempts)} 个候选无一合格")
         with lock:

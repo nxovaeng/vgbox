@@ -5,7 +5,7 @@ import hmac
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from panel import auth, config
+from ..panel import auth, config
 
 
 def register(router: APIRouter, templates):

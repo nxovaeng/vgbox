@@ -3,11 +3,14 @@
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from panel import auth, config, lines_config, runtime
+from ..panel import auth, config, lines_config, runtime
 
 
 def apply_settings_update(raw):
     """Validate and apply a settings payload; returns (status_code, response_dict)."""
+    old_entry = (config.SETTINGS["entry_username"],
+                 config.SETTINGS["entry_password"])
+    old_blacklist = list(config.SETTINGS.get("blacklist") or [])
     new_user = config.SETTINGS["entry_username"]
     new_pw = config.SETTINGS["entry_password"]
     if "entry_username" in raw:
@@ -75,16 +78,15 @@ def apply_settings_update(raw):
         config.SETTINGS["panel_password_hash"] = config.hash_pw(str(raw["panel_password"]))
 
     config.save_settings()
-    if "blacklist" in raw:
+    if config.SETTINGS.get("blacklist") != old_blacklist:
         config.core.delete_countries(config.core.state.BLACKLIST)
         for line in lines_config.load_lines():
             with runtime.lock:
                 cur = (runtime.runtime.get(line["id"]) or {}).get("current") or {}
             if (cur.get("country") or "").upper() in config.core.state.BLACKLIST:
                 runtime.stop_line(line["id"])
-    if "entry_username" in raw or (
-        raw.get("entry_password") and raw["entry_password"] != "***"
-    ):
+    if (config.SETTINGS["entry_username"],
+            config.SETTINGS["entry_password"]) != old_entry:
         for line in lines_config.load_lines():
             with runtime.lock:
                 rt = runtime.runtime.get(line["id"]) or {}

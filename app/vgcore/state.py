@@ -9,9 +9,6 @@ import urllib.request
 
 SINGBOX = os.environ.get("SINGBOX_BIN", "sing-box")
 WORK = os.environ.get("WORK_DIR", os.path.expanduser("~/.vgbox"))
-PROXY_PORT = int(os.environ.get("PROXY_PORT", "11080"))
-API_BIND = os.environ.get("API_BIND", "127.0.0.1")
-API_PORT = int(os.environ.get("API_PORT", "18080"))
 TOKEN = os.environ.get("PREPARE_TOKEN", "")
 
 VPNGATE_API = "https://www.vpngate.net/api/iphone/"
@@ -37,8 +34,6 @@ POOL_COUNTRIES = [
     if c.strip()
 ]
 PURITY_SWEEP_LIMIT = int(os.environ.get("PURITY_SWEEP_LIMIT", "30"))
-CLASH_PORT = int(os.environ.get("CLASH_PORT", "19090"))
-WARM_CANDIDATES = int(os.environ.get("WARM_CANDIDATES", "3"))
 
 BLACKLIST = set()
 EXTRA_CSV_URLS = []

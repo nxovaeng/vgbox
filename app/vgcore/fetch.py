@@ -205,8 +205,8 @@ def fetch_nodes(pool_size=None):
             stats[source] = st
             merge(batch)
 
-    # Mirror rolling pool: initial import only (pool < 300).
-    if pool_size is not None and pool_size >= 300:
+    # Mirror rolling pool: initial import only (pool < 300, known size).
+    if pool_size is None or pool_size >= 300:
         stats["_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         stats["_merged"] = len(nodes)
         state.set_last_fetch(stats)

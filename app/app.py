@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
 """VPNGate clean-exit lines FastAPI entry point.
 
-Supports both:
-  - `uvicorn app:app --app-dir app` (used by deploy/vgbox.service)
-  - `uvicorn app.app:app` (from repository root)
+Run from repository root: `uvicorn app.app:app`
 """
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-import sys
 
-APP_DIR = Path(__file__).resolve().parent
-REPO_ROOT = APP_DIR.parent
-for _p in (str(APP_DIR), str(REPO_ROOT)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.templating import Jinja2Templates
 
-from fastapi import APIRouter, FastAPI  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
-from fastapi.templating import Jinja2Templates  # noqa: E402
-
-from panel import config, lines_config, workers  # noqa: E402
-from routes import (  # noqa: E402
+from .panel import config, lines_config, workers
+from .routes import (
     auth as auth_routes,
     lines_api,
     pages,
@@ -29,6 +20,7 @@ from routes import (  # noqa: E402
     settings_api,
 )
 
+APP_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(APP_DIR / "templates"))
 
 

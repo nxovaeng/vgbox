@@ -120,22 +120,6 @@ def _fetch_ipapi_is_raw(ip):
     )
 
 
-def check_purity_ipapi_is(ip):
-    """ipapi.is (free key 1000/day): is_proxy/vpn/datacenter/abuser flags."""
-    data = _fetch_ipapi_is_raw(ip)
-    score, notes = 100, []
-    for flag in ("is_proxy", "is_vpn", "is_datacenter", "is_tor"):
-        if data.get(flag):
-            score = min(score, 40)
-            notes.append(f"ipapi.is {flag} cap 40")
-    if data.get("is_abuser"):
-        score = min(score, 50)
-        notes.append("ipapi.is is_abuser cap 50")
-    svc = (data.get("vpn") or {}).get("service")
-    if svc:
-        notes.append(f"vpn service {svc}")
-    return score, notes or ["ipapi.is clean"]
-
 
 def purity_sweep(pool, limit=None):
     """Rate-limited batch purity lookup for promising recent nodes."""

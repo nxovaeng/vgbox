@@ -47,22 +47,30 @@ def collect_once():
             current_blacklist = set(state.BLACKLIST)
             con = _db()
             try:
+                # Re-read fields other threads may have updated during
+                # the sweep (manual probe/favorite/block, dial counters)
+                # so the snapshot save does not clobber them.
                 marks = {
-                    f"{r['host']}|{r['proto']}": (
-                        bool(r["favorite"]),
-                        bool(r["manual_block"]),
-                    )
+                    f"{r['host']}|{r['proto']}": dict(r)
                     for r in con.execute(
-                        "SELECT host, proto, favorite, manual_block FROM nodes"
-                        " WHERE favorite=1 OR manual_block=1"
+                        "SELECT host, proto, favorite, manual_block,"
+                        " probe_ms, probe_at, dial_ok, dial_fail,"
+                        " fail_count, last_fail_at FROM nodes"
                     )
                 }
             finally:
                 con.close()
-            for key, (fav, blocked) in marks.items():
+            for key, cur in marks.items():
                 if key in pool:
-                    pool[key]["favorite"] = fav
-                    pool[key]["manual_block"] = blocked
+                    e = pool[key]
+                    e["favorite"] = bool(cur["favorite"])
+                    e["manual_block"] = bool(cur["manual_block"])
+                    for f in ("dial_ok", "dial_fail", "fail_count"):
+                        e[f] = max(e.get(f) or 0, cur[f] or 0)
+                    if (cur["probe_at"] or 0) > (e.get("probe_at") or 0):
+                        e["probe_ms"], e["probe_at"] = cur["probe_ms"], cur["probe_at"]
+                    if (cur["last_fail_at"] or 0) > (e.get("last_fail_at") or 0):
+                        e["last_fail_at"] = cur["last_fail_at"]
             pool = {
                 k: e
                 for k, e in pool.items()
@@ -73,7 +81,6 @@ def collect_once():
 
 
 def collector(before_collect=None, on_collect=None, interval=None):
-    interval = interval if interval is not None else state.COLLECT_INTERVAL
     while True:
         try:
             if before_collect:
@@ -83,4 +90,6 @@ def collector(before_collect=None, on_collect=None, interval=None):
                 on_collect()
         except Exception:
             pass
-        time.sleep(max(1, interval))
+        # interval may be a callable so settings changes apply next round
+        secs = interval() if callable(interval) else interval
+        time.sleep(max(1, secs if secs is not None else state.COLLECT_INTERVAL))

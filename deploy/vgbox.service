@@ -11,7 +11,7 @@ WorkingDirectory=/opt/vgbox
 EnvironmentFile=/etc/vgbox.env
 Environment=SINGBOX_BIN=/opt/vgbox/sing-box
 Environment=WORK_DIR=/var/lib/vgbox
-ExecStart=/opt/vgbox/venv/bin/uvicorn app:app --app-dir /opt/vgbox/app --host 127.0.0.1 --port 18080
+ExecStart=/opt/vgbox/venv/bin/uvicorn app.app:app --app-dir /opt/vgbox --host 127.0.0.1 --port 18080
 Restart=on-failure
 RestartSec=5
 StateDirectory=vgbox

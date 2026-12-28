@@ -364,7 +364,7 @@ def try_batch(line, nodes, sticky_host=None, pinned=False):
 
 def speedtest_node(host):
     """Connect a throwaway sing-box to one node and measure download speed."""
-    nodes = {n["host"]: n for n in config.core.fetch_nodes()}
+    nodes = {n["host"]: n for n in config.core.fetch_nodes(pool_size=config.core.pool_count())}
     node = nodes.get(host) or lines_config.pool_node(host)
     if not node:
         return 404, {"error": "节点不在当前列表且池中无配置，刷新池后再测"}

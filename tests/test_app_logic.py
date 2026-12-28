@@ -2,18 +2,15 @@
 
 import os
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
 from jinja2 import Environment, FileSystemLoader
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
-if str(APP_DIR) not in sys.path:
-    sys.path.append(str(APP_DIR))
 
-from app.panel import config as panel_config  # noqa: E402
-from app.panel import lines_config  # noqa: E402
+from app.panel import config as panel_config
+from app.panel import lines_config
 
 
 class PanelLogicTests(unittest.TestCase):
@@ -157,7 +154,7 @@ class PanelLogicTests(unittest.TestCase):
         self.assertIn('data-host="h&#39;quote"', tbl)
 
         # Render lines.html with purity profile controls.
-        from vgcore import (
+        from app.vgcore import (
             DEFAULT_PURITY_PROFILE,
             PURITY_FIELDS_META,
             PURITY_PRESETS,

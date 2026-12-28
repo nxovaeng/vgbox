@@ -6,20 +6,16 @@ import json
 import os
 from pathlib import Path
 import secrets
-import sys
 import threading
 import time
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-import vgcore as core  # noqa: E402
+from .. import vgcore as core
 
 APP_DIR = Path(__file__).resolve().parent.parent
-WORK = Path(os.environ.get("WORK_DIR", Path.home() / ".vgbox"))
-TOKEN = os.environ.get("PREPARE_TOKEN", "")
-SINGBOX = os.environ.get("SINGBOX_BIN", "sing-box")
+# Single source: vgcore.state (env-derived); panel only adds Path typing.
+WORK = Path(core.state.WORK)
+TOKEN = core.state.TOKEN
+SINGBOX = core.state.SINGBOX
 LINES_FILE = WORK / "lines.json"
 SETTINGS_FILE = WORK / "settings.json"
 EVENTS_FILE = WORK / "events.jsonl"
@@ -53,16 +49,7 @@ def log_event(line_name, msg):
 
 
 def atomic_write_json(path, data, mode=0o600):
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(target.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(target)
-    if mode is not None:
-        try:
-            target.chmod(mode)
-        except OSError:
-            pass
+    core.state.atomic_write_json(str(path), data, mode=mode, indent=2)
 
 
 def normalize_session_record(value):

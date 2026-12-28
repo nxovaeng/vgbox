@@ -69,8 +69,8 @@ def build_endpoint(node, tag="vpngate"):
     }
 
 
-def make_config(node, proxy_port=None):
-    port = state.PROXY_PORT if proxy_port is None else proxy_port
+def make_config(node, proxy_port):
+    port = proxy_port
     return {
         "log": {"level": "info", "timestamp": True},
         "dns": {
@@ -98,59 +98,10 @@ def make_config(node, proxy_port=None):
     }
 
 
-def make_config_multi(nodes, proxy_port=None):
-    """One sing-box with N OpenVPN endpoints behind a selector."""
-    port = state.PROXY_PORT if proxy_port is None else proxy_port
-    endpoints, tags = [], []
-    for i, node in enumerate(nodes):
-        tag = f"ep{i}"
-        endpoints.append(build_endpoint(node, tag=tag))
-        tags.append(tag)
-    return {
-        "log": {"level": "info", "timestamp": True},
-        "dns": {
-            "servers": [
-                {
-                    "type": "udp",
-                    "tag": "dns-tunnel",
-                    "server": "1.1.1.1",
-                    "detour": "exit",
-                }
-            ],
-            "final": "dns-tunnel",
-            "strategy": "ipv4_only",
-        },
-        "inbounds": [
-            {
-                "type": "mixed",
-                "tag": "in",
-                "listen": "127.0.0.1",
-                "listen_port": port,
-            }
-        ],
-        "endpoints": endpoints,
-        "outbounds": [
-            {
-                "type": "selector",
-                "tag": "exit",
-                "outbounds": tags,
-                "default": tags[0],
-                "interrupt_exist_connections": True,
-            }
-        ],
-        "route": {"final": "exit"},
-        "experimental": {
-            "clash_api": {
-                "external_controller": f"127.0.0.1:{state.CLASH_PORT}",
-                "secret": state.TOKEN,
-            }
-        },
-    }
 
-
-def clash(method, path, obj=None, port=None, secret=None, timeout=5):
-    clash_port = state.CLASH_PORT if port is None else port
-    token = state.TOKEN if secret is None else secret
+def clash(method, path, obj=None, *, port, secret, timeout=5):
+    clash_port = port
+    token = secret
     req = urllib.request.Request(
         f"http://127.0.0.1:{clash_port}{path}",
         data=json.dumps(obj).encode() if obj is not None else None,
@@ -163,6 +114,3 @@ def clash(method, path, obj=None, port=None, secret=None, timeout=5):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status
 
-
-def switch_selector(tag):
-    clash("PUT", "/proxies/exit", {"name": tag})

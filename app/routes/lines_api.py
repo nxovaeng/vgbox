@@ -5,7 +5,7 @@ import threading
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from panel import auth, config, lines_config, runtime
+from ..panel import auth, config, lines_config, runtime
 
 
 def register(router: APIRouter):

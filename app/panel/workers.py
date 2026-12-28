@@ -33,6 +33,8 @@ def prepare_collection():
 
 
 def refresh_pool():
+    prepare_collection()
+    config.core.collect_once()
     log_collect()
 
 
@@ -137,16 +139,16 @@ def _health_line(line):
 
 
 def start_background_workers():
-    interval_min = max(
-        1,
-        config.core.toint(config.SETTINGS.get("collect_interval_min"), 30),
-    )
+    def interval_secs():
+        return max(
+            1, config.core.toint(config.SETTINGS.get("collect_interval_min"), 30)
+        ) * 60
     threading.Thread(
         target=config.core.collection.collector,
         kwargs={
             "before_collect": prepare_collection,
-            "on_collect": refresh_pool,
-            "interval": interval_min * 60,
+            "on_collect": log_collect,
+            "interval": interval_secs,
         },
         daemon=True,
     ).start()

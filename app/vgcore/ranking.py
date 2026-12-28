@@ -49,10 +49,13 @@ def rank(nodes, req, pool, now=None):
         str(x).lower() for x in (req.get("exclude_operators") or []) if str(x).strip()
     ]
     min_health = state.toint(req.get("min_health"))
+    blocked_hosts = {e["host"] for e in pool.values() if e.get("manual_block")}
+    blocked_ips = {e.get("ip") for e in pool.values() if e.get("manual_block")}
     for n in cand:
         proto = str(n["ovpn"]["proto"]).lower()
         e = pool.get(f"{n['host']}|{proto}", {})
-        if e.get("manual_block"):
+        if e.get("manual_block") or n["host"] in blocked_hosts \
+                or n.get("ip") in blocked_ips:
             continue
         if req.get("residential_only") and (e.get("proxy_flag") or e.get("hosting")):
             continue

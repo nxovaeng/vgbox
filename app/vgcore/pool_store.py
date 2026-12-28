@@ -236,6 +236,13 @@ def record_dial_fail(host, proto=None):
             con.close()
 
 
+def record_dial_ok(host, proto=None):
+    e = get_node(host, proto)
+    if not e:
+        return None
+    return update_node(host, proto, dial_ok=(e.get("dial_ok") or 0) + 1)
+
+
 def manual_blocked():
     """Return (hosts, ips) blacklisted by hand."""
     with state.pool_lock:

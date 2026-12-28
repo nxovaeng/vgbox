@@ -6,9 +6,9 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from pool_groups import line_scope, resolve_group, session_ceiling
+from ..pool_groups import line_scope, resolve_group, session_ceiling
 
-from panel import auth, config, lines_config, runtime, workers
+from ..panel import auth, config, lines_config, runtime, workers
 
 
 def register(router: APIRouter):
@@ -33,7 +33,12 @@ def register(router: APIRouter):
         if body is None:
             return JSONResponse({"error": "bad json"}, status_code=400)
         lines = lines_config.load_lines()
-        selected_line = resolve_group(lines, str(body.get("line_id") or "all"))
+        line_id = str(body.get("line_id") or "")
+        if line_id and line_id != "all" and not any(
+            l.get("id") == line_id for l in lines
+        ):
+            return JSONResponse({"error": "no such line"}, status_code=400)
+        selected_line = resolve_group(lines, line_id)
         scope = line_scope(selected_line)
         min_purity_raw = str(body.get("min_purity") or "")
         rows, total, _ = config.core.query_pool(

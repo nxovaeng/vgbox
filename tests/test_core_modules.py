@@ -1,4 +1,4 @@
-"""Unit tests for the refactored vgcore package and prepare compatibility facade."""
+"""Unit tests for the vgcore package."""
 
 import base64
 import json
@@ -7,7 +7,6 @@ import tempfile
 import time
 import unittest
 
-import app.prepare as prepare
 from app.vgcore import (
     PURITY_PRESETS,
     fetch,
@@ -16,7 +15,6 @@ from app.vgcore import (
     pool_store,
     purity as purity_fn,
     ranking,
-    runner,
     score_exit,
     score_exit_detail,
     state,
@@ -44,30 +42,24 @@ def _sample_node(host="h1", country="JP", proto="udp", sessions=40, ping=20, sco
     }
 
 
-class CoreFacadeTests(unittest.TestCase):
+class CoreTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self._orig_db = prepare.POOL_DB
-        self._orig_ready = prepare._db_ready
-        self._orig_work = prepare.WORK
-        self._orig_blacklist = set(prepare.BLACKLIST)
-        prepare.WORK = self._tmp.name
-        prepare.POOL_DB = str(Path(self._tmp.name) / "pool.db")
-        prepare._db_ready = False
-        prepare.BLACKLIST = set()
+        self._orig_db = state.POOL_DB
+        self._orig_ready = state._db_ready
+        self._orig_work = state.WORK
+        self._orig_blacklist = set(state.BLACKLIST)
+        state.WORK = self._tmp.name
+        state.POOL_DB = str(Path(self._tmp.name) / "pool.db")
+        state._db_ready = False
+        state.BLACKLIST = set()
 
     def tearDown(self):
-        prepare.POOL_DB = self._orig_db
-        prepare._db_ready = self._orig_ready
-        prepare.WORK = self._orig_work
-        prepare.BLACKLIST = self._orig_blacklist
+        state.POOL_DB = self._orig_db
+        state._db_ready = self._orig_ready
+        state.WORK = self._orig_work
+        state.BLACKLIST = self._orig_blacklist
         self._tmp.cleanup()
-
-    def test_facade_forwards_state_mutations(self):
-        prepare.BLACKLIST = {"CN"}
-        self.assertEqual(state.BLACKLIST, {"CN"})
-        prepare.POOL_DB = str(Path(self._tmp.name) / "other.db")
-        self.assertEqual(state.POOL_DB, str(Path(self._tmp.name) / "other.db"))
 
     def test_save_pool_handles_many_nodes_and_diff_deletes(self):
         # Exceed old 999-parameter SQLite limit (550 * 2 = 1100 > 999).
@@ -182,26 +174,6 @@ class CoreFacadeTests(unittest.TestCase):
         self.assertEqual(detail["score"], 100)
         self.assertEqual(detail["used_sources"], ["ipapi.is"])
         self.assertEqual(detail["mode"], "weighted")
-
-    def test_do_switch_handles_missing_current_gracefully(self):
-        class DummyProc:
-            def poll(self):
-                return None
-
-        orig = dict(runner.runtime_state)
-        try:
-            runner.runtime_state.update(
-                proc=DummyProc(),
-                lease_until=time.time() + 60,
-                current=None,
-                exits=[{"ep": "ep0", "host": "h0"}, {"ep": "ep1", "host": "h1"}],
-            )
-            code, body = runner.do_switch({})
-            self.assertEqual(code, 404)
-            self.assertFalse(body["ready"])
-        finally:
-            runner.runtime_state.clear()
-            runner.runtime_state.update(orig)
 
     def test_safe_filename_part_blocks_traversal(self):
         self.assertNotIn("..", state.safe_filename_part("../../etc/passwd"))

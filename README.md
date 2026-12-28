@@ -10,9 +10,8 @@ sudo useradd --system --home /var/lib/vgbox --shell /usr/sbin/nologin vgbox
 sudo install -d -o root -g root -m 755 /opt/vgbox
 sudo install -d -o vgbox -g vgbox -m 700 /var/lib/vgbox
 
-# 2. 放文件（prepare.py、vgcore 与 sing-box 二进制从本地拷入后）
-sudo install -o root -g root -m 644 prepare.py /opt/vgbox/
-sudo cp -r vgcore app /opt/vgbox/
+# 2. 放文件（app/ 与 sing-box 二进制从本地拷入后）
+sudo cp -r app /opt/vgbox/
 sudo python3 -m venv /opt/vgbox/venv
 sudo /opt/vgbox/venv/bin/pip install -r /opt/vgbox/app/requirements.txt
 sudo install -o root -g root -m 755 sing-box /opt/vgbox/
@@ -52,7 +51,7 @@ curl -s --proxy socks5h://127.0.0.1:11080 \
 - 入口账号必须成对设置（全局或每线覆盖），全空时挑 IP 直接报错，不会起无认证入口。
 - 默认 JP/KR 两线是手动模式、租约 3600 秒，到期自动停；要常开在线路页改自动
   模式（开机自启、掉线自恢复）。服务重启同样停线，手动线需重新挑 IP。
-- 升级重拷 `prepare.py`、`vgcore/` 与 `app/` 后 `sudo systemctl restart vgbox`。
+- 升级重拷 `app/` 后 `sudo systemctl restart vgbox`。
 
 dashboard 不对外开：本地 `ssh -L 18080:127.0.0.1:18080 <机器>` 后开
 http://127.0.0.1:18080/<PANEL_PATH>/ （没设安全路径则开根路径）。

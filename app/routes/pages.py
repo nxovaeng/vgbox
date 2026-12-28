@@ -7,9 +7,9 @@ import urllib.parse
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
-from pool_groups import group_navigation, line_scope, resolve_group, session_ceiling
+from ..pool_groups import group_navigation, line_scope, resolve_group, session_ceiling
 
-from panel import auth, config, lines_config, runtime
+from ..panel import auth, config, lines_config, runtime
 
 
 def _ctx(request, **extra):
