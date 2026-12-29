@@ -14,6 +14,34 @@
     {% if page>1 %}<a href="{{prefix}}/pool?{{qs}}&page={{page-1}}">‹ 上一页</a>{% endif %}
     {% if page<pages %}<a href="{{prefix}}/pool?{{qs}}&page={{page+1}}">下一页 ›</a>{% endif %}</p>
 <script>
+    // column visibility: core columns shown, .col-opt hidden by default;
+    // user choices persist in localStorage as {col: bool}
+    (function () {
+        const KEY = 'vgbox.poolCols.v1';
+        let prefs = {};
+        try { prefs = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { }
+        const heads = document.querySelectorAll('#pool-table th[data-col]');
+        const bar = document.getElementById('col-toggles');
+        function apply(col, show) {
+            document.querySelectorAll('#pool-table [data-col="' + col + '"]')
+                .forEach(el => el.style.display = show ? 'table-cell' : 'none');
+        }
+        heads.forEach(th => {
+            const col = th.dataset.col;
+            const show = col in prefs ? !!prefs[col] : !th.classList.contains('col-opt');
+            apply(col, show);
+            const label = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox'; box.checked = show;
+            box.onchange = () => {
+                prefs[col] = box.checked;
+                try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) { }
+                apply(col, box.checked);
+            };
+            label.append(box, ' ' + th.textContent);
+            bar.append(label);
+        });
+    })();
     async function speed(btn) {
         const host = btn.dataset.host;
         const elid = btn.dataset.target;
@@ -49,9 +77,8 @@
     async function pin(btn) {
         const host = btn.dataset.host;
         const proto = btn.dataset.proto || '';
-        const selid = btn.dataset.select;
-        const line = document.getElementById(selid).value;
-        if (!confirm('把 ' + host + ' 指定为该线路出口？')) return;
+        const line = btn.dataset.line;
+        if (!confirm('把 ' + host + ' 指定为 ' + btn.dataset.lineName + ' 出口？')) return;
         btn.disabled = true; btn.textContent = '连接中…';
         const [s, j] = await post('{{prefix}}/api/lines/' + encodeURIComponent(line) + '/pin', { host: host, proto: proto });
         alert(s === 200 ? '已指定，出口 ' + (j.current ? j.current.exit_ip : '') : '指定失败: ' + (j.error || s));

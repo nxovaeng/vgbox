@@ -1,30 +1,34 @@
+<div class="card colbar">
+    <span class="dim">显示列</span>
+    <span id="col-toggles"></span>
+</div>
 <div class="card tblwrap">
-    <table>
+    <table id="pool-table">
         <thead>
             <tr>
-                <th>节点</th><th>IP</th><th>国家</th><th>协议</th>
-                <th>节点纯净度</th><th>共享估算</th><th>sessions</th><th>开机h</th>
-                <th>历史用户</th><th>官方score</th><th>端口</th><th>官方带宽</th>
-                <th>总流量GB</th><th>日志</th><th>运营者</th><th>观察h</th>
-                <th>观察次数</th><th>最近min</th><th>层级</th><th>健康</th>
-                <th>测活ms</th><th>操作</th>
+                <th data-col="host">节点</th><th data-col="ip">IP</th><th data-col="country">国家</th><th data-col="proto">协议</th>
+                <th data-col="purity">节点纯净度</th><th data-col="shared" class="col-opt">共享估算</th><th data-col="sessions">sessions</th><th data-col="uptime" class="col-opt">开机h</th>
+                <th data-col="users" class="col-opt">历史用户</th><th data-col="score">官方score</th><th data-col="port" class="col-opt">端口</th><th data-col="bandwidth" class="col-opt">官方带宽</th>
+                <th data-col="traffic" class="col-opt">总流量GB</th><th data-col="logtype" class="col-opt">日志</th><th data-col="operator" class="col-opt">运营者</th><th data-col="age" class="col-opt">观察h</th>
+                <th data-col="seen" class="col-opt">观察次数</th><th data-col="recent">最近min</th><th data-col="tier">层级</th><th data-col="health">健康</th>
+                <th data-col="probe">测活ms</th><th>操作</th>
             </tr>
         </thead>
         <tbody>
             {% for e in rows %}<tr>
-                <td>{{e.host}}</td><td>{{e.ip}}</td><td>{{e.country}}</td><td>{{e.proto}}</td>
-                <td>{{e.purity if e.purity is not none else '-'}}</td>
-                <td>{{('新节点' if e.seen_ago_min is not none and e.seen_ago_min<=35 else '无会话·可能已停' ) if e.sessions==0 else '共享低' if e.sessions<=30
+                <td data-col="host">{{e.host}}</td><td data-col="ip">{{e.ip}}</td><td data-col="country">{{e.country}}</td><td data-col="proto">{{e.proto}}</td>
+                <td data-col="purity">{{e.purity if e.purity is not none else '-'}}</td>
+                <td data-col="shared" class="col-opt">{{('新节点' if e.seen_ago_min is not none and e.seen_ago_min<=35 else '无会话·可能已停' ) if e.sessions==0 else '共享低' if e.sessions<=30
                         else '共享中' if e.sessions<=100 else '共享高' }}</td>
-                <td>{{e.sessions}}</td><td>{{e.uptime_h if e.uptime_h is not none else '-'}}</td>
-                <td>{{e.total_users if e.total_users is not none else '-'}}</td>
-                <td>{{((e.score or 0)/10000)|round(1)}}万</td><td>{{e.ovpn.port if e.ovpn else '-'}}</td>
-                <td>{{(e.speed_bps/1000000)|round(0) if e.speed_bps else '-'}}M</td>
-                <td>{{(e.total_traffic/1000000000)|round(1) if e.total_traffic else '-'}}</td>
-                <td>{{e.log_type or '-'}}</td><td>{{e.operator or '-'}}</td><td>{{e.age_h}}</td>
-                <td>{{e.seen_count}}</td><td>{{e.seen_ago_min}}</td>
-                <td>{{'热' if e.tier=='hot' else '温' if e.tier=='warm' else '冷'}}</td>
-                <td>{{e.health}}</td><td>{{e.probe_ms if e.probe_ms is not none else '-'}}</td>
+                <td data-col="sessions">{{e.sessions}}</td><td data-col="uptime" class="col-opt">{{e.uptime_h if e.uptime_h is not none else '-'}}</td>
+                <td data-col="users" class="col-opt">{{e.total_users if e.total_users is not none else '-'}}</td>
+                <td data-col="score">{{((e.score or 0)/10000)|round(1)}}万</td><td data-col="port" class="col-opt">{{e.ovpn.port if e.ovpn else '-'}}</td>
+                <td data-col="bandwidth" class="col-opt">{{(e.speed_bps/1000000)|round(0) if e.speed_bps else '-'}}M</td>
+                <td data-col="traffic" class="col-opt">{{(e.total_traffic/1000000000)|round(1) if e.total_traffic else '-'}}</td>
+                <td data-col="logtype" class="col-opt">{{e.log_type or '-'}}</td><td data-col="operator" class="col-opt">{{e.operator or '-'}}</td><td data-col="age" class="col-opt">{{e.age_h}}</td>
+                <td data-col="seen" class="col-opt">{{e.seen_count}}</td><td data-col="recent">{{e.seen_ago_min}}</td>
+                <td data-col="tier">{{'热' if e.tier=='hot' else '温' if e.tier=='warm' else '冷'}}</td>
+                <td data-col="health">{{e.health}}</td><td data-col="probe">{{e.probe_ms if e.probe_ms is not none else '-'}}</td>
                 <td>{% if e.favorite %}★{% endif %}{% if e.manual_block %}<span class="warn">已拉黑</span>{% endif %}
                     {% if e.has_config %}<button
                         data-host="{{e.host}}" data-proto="{{e.proto}}" data-target="sp-{{loop.index}}" onclick="speed(this)">测速</button>
@@ -32,8 +36,10 @@
                     {% else %}<button disabled title="无连接配置，节点再次出现在 VPNGate 列表时自动补齐">无配置</button>{% endif %}
                     <button data-host="{{e.host}}" data-proto="{{e.proto}}" onclick="fav(this,{{'false' if e.favorite else 'true'}})">{{'取消收藏' if e.favorite else '收藏'}}</button>
                     <button data-host="{{e.host}}" data-proto="{{e.proto}}" onclick="blk(this,{{'false' if e.manual_block else 'true'}})">{{'解除拉黑' if e.manual_block else '拉黑'}}</button>
-                    <select id="pin-{{loop.index}}">{% for l in lines %}<option value="{{l.id}}" {{'selected' if selected_line and l.id==selected_line.id}}>{{l.name}}</option>{% endfor %}</select>
-                    <button data-host="{{e.host}}" data-proto="{{e.proto}}" data-select="pin-{{loop.index}}" onclick="pin(this)">指定到线路</button>
+                    {% if selected_line %}<button data-host="{{e.host}}" data-proto="{{e.proto}}"
+                        data-line="{{selected_line.id}}" data-line-name="{{selected_line.name}}"
+                        onclick="pin(this)">指定到 {{selected_line.name}}</button>
+                    {% else %}<button disabled title="先选线路组，再指定出口">指定出口</button>{% endif %}
                     <span class="dim" id="sp-{{loop.index}}"></span>
                 </td>
             </tr>{% endfor %}
