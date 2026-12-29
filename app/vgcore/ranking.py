@@ -31,10 +31,11 @@ def isp_keywords(v):
 
 def isp_mismatch(include, exclude, *texts):
     """Case-insensitive substring match of ISP/ASN keywords against texts
-    (pool operator at candidate stage; ip-api isp+as at exit stage, so
-    'AS17676' matches the as field). Returns a reason string or None.
-    Empty/unknown text passes: coarse screening must not veto the
-    unmeasured; the exit stage judges with real isp/as."""
+    (exit stage only: ip-api isp+as, so 'AS17676' matches the as field).
+    Returns a reason string or None. Empty/unknown text passes.
+    Never apply this to the pool operator at candidate stage: that field
+    is the node owner's name ("XXX's owner"), not the ISP, so an include
+    list would veto nearly every candidate before dialling."""
     text = " ".join(str(t) for t in texts if t).strip()
     if not text:
         return None
@@ -92,9 +93,9 @@ def rank(nodes, req, pool, now=None):
             op = (n.get("operator") or e.get("operator") or "").lower()
             if any(x in op for x in excl_ops):
                 continue
-        if isp_mismatch(req.get("isp_include"), req.get("isp_exclude"),
-                        n.get("operator") or e.get("operator")):
-            continue
+        # isp_include/isp_exclude judge at exit verification against the
+        # real ip-api isp/as; candidate operator is the owner's name, not
+        # the ISP, so it must not gate here (exclude_operators covers it).
         if req.get("require_probe_ok") and not (
             e.get("probe_ms") is not None and now - e.get("probe_at", 0) < 2 * 3600
         ):

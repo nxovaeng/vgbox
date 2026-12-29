@@ -129,26 +129,21 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(ranked), 1)
         self.assertEqual(ranked[0]["host"], "upper")
 
-    def test_rank_isp_include_exclude_and_empty_operator_passes(self):
+    def test_rank_isp_fields_do_not_gate_on_operator_name(self):
+        # Pool operator is the node owner's name, not the ISP: isp
+        # include/exclude must not filter candidates (exit stage judges
+        # with real ip-api isp/as), else a whitelist empties the pool.
         now = time.time()
         nodes = [
-            {**_sample_node(host="ziply"), "operator": "Ziply Fiber"},
-            {**_sample_node(host="bbtec"), "operator": "SoftBank bbtec"},
-            {**_sample_node(host="unknown"), "operator": ""},
-            {**_sample_node(host="none-op")},
+            {**_sample_node(host="a"), "operator": "Taro's owner"},
+            {**_sample_node(host="b"), "operator": "SoftBank bbtec"},
+            {**_sample_node(host="c"), "operator": ""},
         ]
         req = {"countries": ["JP"], "protocols": ["udp"],
-               "isp_include": ["ziply"], "isp_exclude": ["bbtec"]}
+               "isp_include": ["ntt", "ocn"], "isp_exclude": ["bbtec"]}
         hosts = {n["host"] for n in ranking.rank(
             [dict(n) for n in nodes], req, {}, now=now)}
-        # bbtec excluded, non-matching known operator would drop,
-        # empty/missing operator passes coarse screen to exit stage
-        self.assertEqual(hosts, {"ziply", "unknown", "none-op"})
-        req2 = {"countries": ["JP"], "protocols": ["udp"],
-                "isp_exclude": "softbank"}
-        hosts2 = {n["host"] for n in ranking.rank(
-            [dict(n) for n in nodes], req2, {}, now=now)}
-        self.assertEqual(hosts2, {"ziply", "unknown", "none-op"})
+        self.assertEqual(hosts, {"a", "b", "c"})
 
     def test_isp_mismatch_asn_and_case_insensitive(self):
         self.assertIsNone(ranking.isp_mismatch(

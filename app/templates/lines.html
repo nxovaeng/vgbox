@@ -35,10 +35,10 @@
                 placeholder="逗号分隔，如 public-vpn" style="width:220px"></label><br>
         <label>ISP/ASN 包含 <input name="isp_include" value="{{l.isp_include or ''}}"
                 placeholder="逗号分隔，如 Ziply,AS20055" style="width:220px"
-                title="非空时只选匹配的 ISP/ASN（候选看 operator，出口看 ip-api isp/as）；空=不限"></label>
+                title="非空时只选匹配的 ISP/ASN（出口验证时按 ip-api isp/as 判断，候选阶段不筛）；空=不限"></label>
         <label>ISP/ASN 排除 <input name="isp_exclude" value="{{l.isp_exclude or ''}}"
                 placeholder="逗号分隔，如 bbtec,AS17676" style="width:220px"
-                title="匹配的 ISP/ASN 排除；空=不限"></label><br>
+                title="匹配的 ISP/ASN 排除（出口验证时按 ip-api isp/as 判断）；空=不限"></label><br>
         {% if l.pinned_host %}<span class="warn">手动指定出口：{{l.pinned_host}}{% if l.pinned_proto %} ({{l.pinned_proto}}){% endif %}</span>
         <button type="button" data-id="{{l.id}}" onclick="unpin(this.dataset.id)">解除指定</button>
         <span class="dim">重新挑 IP 会清除指定</span><br>{% endif %}
