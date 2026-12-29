@@ -155,7 +155,7 @@ def _prepare_line(line, pinned_node=None):
         return 200, {"ready": True, "pinned": sticky, **line_status(line)}
 
     all_nodes = config.core.fetch_nodes(pool_size=config.core.pool_count())
-    cand = lines_config.rank_line(line, all_nodes, config.core.load_pool())
+    cand = lines_config.rank_line(line, all_nodes, config.core.load_pool_meta())
     if sticky and not any(n["host"] == sticky for n in cand):
         prev_node = next((n for n in all_nodes if n["host"] == sticky), None)
         if prev_node:

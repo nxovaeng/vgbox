@@ -60,11 +60,16 @@ def register(router: APIRouter):
             search=str(body.get("q") or ""),
             sess_max=session_ceiling(selected_line, body.get("sess_max") or ""),
         )
-        targets = [e for e in rows if e.get("ovpn") and not e.get("manual_block")]
+        targets = [e for e in rows if e.get("has_config") and not e.get("manual_block")]
+        ovpn_map = config.core.get_ovpn_map(
+            [(e["host"], e["proto"]) for e in targets]
+        )
+        targets = [e for e in targets if (e["host"], e["proto"]) in ovpn_map]
 
         def one(e):
             return e, config.core.probe_endpoint(
-                {"host": e["host"], "ip": e.get("ip"), "ovpn": e["ovpn"]}
+                {"host": e["host"], "ip": e.get("ip"),
+                 "ovpn": ovpn_map[(e["host"], e["proto"])]}
             )
 
         alive = 0

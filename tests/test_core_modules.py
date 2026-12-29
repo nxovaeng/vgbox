@@ -108,6 +108,31 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertEqual(len(rows), 1)
 
+    def test_light_pool_and_partial_update_keep_ovpn(self):
+        now = time.time()
+        pool_store.save_pool({
+            "h|udp": {"host": "h", "proto": "udp", "country": "JP",
+                      "sessions": 10, "first_seen": now, "last_seen": now,
+                      "seen_count": 1,
+                      "ovpn": {"host": "10.0.0.1", "port": 1194,
+                               "proto": "udp", "ca": "C" * 100}}
+        })
+        meta = pool_store.load_pool_meta()
+        self.assertIsNone(meta["h|udp"]["ovpn"])
+        rows, total, _ = pool_store.query_pool()
+        self.assertTrue(rows[0]["has_config"])
+        self.assertEqual(rows[0]["ovpn_port"], 1194)
+        self.assertIsNone(rows[0]["ovpn"])
+        pool_store.apply_collect(
+            [], [("h", "udp", {"probe_ms": 12, "deductions": ["x"]})], [])
+        node = pool_store.get_node("h")
+        self.assertEqual(node["ovpn"]["port"], 1194)
+        self.assertEqual(node["probe_ms"], 12)
+        self.assertEqual(node["deductions"], ["x"])
+        self.assertEqual(
+            pool_store.get_ovpn_map([("h", "udp")])[("h", "udp")]["port"],
+            1194)
+
     def test_parse_csv_and_source_label(self):
         ovpn = "remote 198.51.100.5 1194\nproto udp\ncipher AES-128-CBC\nauth SHA1\n<ca>\nCERT\n</ca>\n"
         b64 = base64.b64encode(ovpn.encode()).decode()

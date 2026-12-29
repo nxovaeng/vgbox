@@ -82,19 +82,32 @@ def _entry_to_row(e):
 
 
 def _row_to_entry(r):
-    e = {c: r[c] for c in _POOL_COLS}
+    keys = set(r.keys())
+    e = {c: r[c] for c in _POOL_COLS if c in keys}
     for c in ("proxy_flag", "hosting", "favorite", "manual_block"):
         if e.get(c) is not None:
             e[c] = bool(e[c])
-    e["sources"] = json.loads(r["sources"]) if r["sources"] else None
-    e["ovpn"] = json.loads(r["ovpn"]) if r["ovpn"] else None
-    if r["extra"]:
+    # ovpn (ca/cert/key, several KB per node) and sources are only
+    # present on full selects; light selects omit them entirely so a
+    # 3300-node pool scan does not materialize every config.
+    e["sources"] = json.loads(r["sources"]) if "sources" in keys and r["sources"] else None
+    e["ovpn"] = json.loads(r["ovpn"]) if "ovpn" in keys and r["ovpn"] else None
+    if "has_config" in keys:
+        e["has_config"] = bool(r["has_config"])
+    if "ovpn_port" in keys:
+        e["ovpn_port"] = r["ovpn_port"]
+    if "extra" in keys and r["extra"]:
         e.update(json.loads(r["extra"]))
     return {
         k: v
         for k, v in e.items()
         if v is not None or k in ("purity", "probe_ms", "ovpn", "sources")
     }
+
+
+# Columns for pool-wide scans: everything except the big ovpn/sources
+# blobs. extra is small (deductions/mobile) and merge/sweep need it.
+_LIGHT_COLS = _POOL_COLS + ["extra"]
 
 
 def _upsert(con, e):
@@ -116,6 +129,108 @@ def load_pool():
                 f"{r['host']}|{r['proto']}": _row_to_entry(r)
                 for r in con.execute("SELECT * FROM nodes")
             }
+        finally:
+            con.close()
+
+
+def load_pool_meta():
+    """Whole pool without ovpn/sources blobs (collect/rank scans)."""
+    with state.pool_lock:
+        con = _db()
+        try:
+            return {
+                f"{r['host']}|{r['proto']}": _row_to_entry(r)
+                for r in con.execute(
+                    f"SELECT {','.join(_LIGHT_COLS)} FROM nodes"
+                )
+            }
+        finally:
+            con.close()
+
+
+def get_ovpn_map(keys):
+    """{(host, proto): ovpn dict} for the given keys, on demand only."""
+    keys = list(keys)
+    if not keys:
+        return {}
+    out = {}
+    with state.pool_lock:
+        con = _db()
+        try:
+            for i in range(0, len(keys), 400):
+                chunk = keys[i:i + 400]
+                where = " OR ".join("(host=? AND proto=?)" for _ in chunk)
+                args = [v for pair in chunk for v in pair]
+                for r in con.execute(
+                    f"SELECT host, proto, ovpn FROM nodes WHERE {where}", args
+                ):
+                    if r["ovpn"]:
+                        out[(r["host"], r["proto"])] = json.loads(r["ovpn"])
+            return out
+        finally:
+            con.close()
+
+
+def apply_collect(full_upserts, partial_updates, delete_keys):
+    """Incremental collect write in one transaction.
+
+    full_upserts: complete entries (snapshot nodes, ovpn included).
+    partial_updates: (host, proto, fields) for sweep/probe touches on
+    pooled nodes; only the named columns change, ovpn/sources and the
+    rest of extra stay as stored. delete_keys: (host, proto) pruned.
+    Replaces the old load-all + rewrite-all save_pool on the collect
+    path, which re-serialized every node's ovpn config each round.
+    """
+    with state.pool_lock:
+        con = _db()
+        try:
+            with con:
+                if delete_keys:
+                    con.executemany(
+                        "DELETE FROM nodes WHERE host=? AND proto=?",
+                        list(delete_keys),
+                    )
+                for e in full_upserts:
+                    _upsert(con, e)
+                for host, proto, fields in partial_updates:
+                    cols = {k: v for k, v in fields.items() if k in _POOL_COLS}
+                    extra = {
+                        k: v for k, v in fields.items() if k not in _POOL_COLS
+                    }
+                    for c in ("proxy_flag", "hosting", "favorite", "manual_block"):
+                        if c in cols and cols[c] is not None:
+                            cols[c] = 1 if cols[c] else 0
+                    sets = [f"{c}=?" for c in cols]
+                    args = list(cols.values())
+                    if extra:
+                        sets.append(
+                            "extra=json_patch(COALESCE(extra,'{}'), ?)"
+                        )
+                        args.append(json.dumps(extra))
+                    if sets:
+                        con.execute(
+                            f"UPDATE nodes SET {','.join(sets)}"
+                            " WHERE host=? AND proto=?",
+                            args + [host, proto],
+                        )
+        finally:
+            con.close()
+
+
+def recent_country_counts(hours=1):
+    """[(country, count)] for nodes seen recently; dashboard top list."""
+    with state.pool_lock:
+        con = _db()
+        try:
+            return [
+                (r[0] or "?", r[1])
+                for r in con.execute(
+                    "SELECT country, COUNT(*) FROM nodes"
+                    " WHERE last_seen>=? GROUP BY country"
+                    " ORDER BY COUNT(*) DESC LIMIT 3",
+                    (time.time() - hours * 3600,),
+                )
+            ]
         finally:
             con.close()
 
@@ -189,58 +304,61 @@ def get_node(host, proto=None):
             con.close()
 
 
+def _find_light(con, host, proto=None):
+    q = f"SELECT {','.join(_LIGHT_COLS)} FROM nodes WHERE host=?"
+    args = [host]
+    if proto:
+        q += " AND proto LIKE ?"
+        args.append(str(proto).lower().split("-")[0] + "%")
+    r = con.execute(q + " ORDER BY last_seen DESC LIMIT 1", args).fetchone()
+    return _row_to_entry(r) if r else None
+
+
 def update_node(host, proto=None, **fields):
-    """Patch columns of one node (favorite/manual_block/probe/counters)."""
+    """Patch columns of one node (favorite/manual_block/probe/counters).
+
+    Light select + partial update: never loads or rewrites the ovpn blob.
+    """
     with state.pool_lock:
         con = _db()
         try:
-            q = "SELECT * FROM nodes WHERE host=?"
-            args = [host]
-            if proto:
-                q += " AND proto LIKE ?"
-                args.append(str(proto).lower().split("-")[0] + "%")
-            r = con.execute(q + " ORDER BY last_seen DESC LIMIT 1", args).fetchone()
-            if not r:
-                return None
-            e = _row_to_entry(r)
-            e.update(fields)
-            with con:
-                _upsert(con, e)
-            return e
+            e = _find_light(con, host, proto)
         finally:
             con.close()
+        if not e:
+            return None
+        apply_collect([], [(e["host"], e["proto"], fields)], [])
+        e.update(fields)
+        return e
 
 
 def record_dial_fail(host, proto=None):
     with state.pool_lock:
         con = _db()
         try:
-            q = "SELECT * FROM nodes WHERE host=?"
-            args = [host]
-            if proto:
-                q += " AND proto LIKE ?"
-                args.append(str(proto).lower().split("-")[0] + "%")
-            r = con.execute(q + " ORDER BY last_seen DESC LIMIT 1", args).fetchone()
-            if not r:
-                return None
-            e = _row_to_entry(r)
-            e.update(
-                last_fail_at=time.time(),
-                fail_count=(e.get("fail_count") or 0) + 1,
-                dial_fail=(e.get("dial_fail") or 0) + 1,
-            )
-            with con:
-                _upsert(con, e)
-            return e
+            e = _find_light(con, host, proto)
         finally:
             con.close()
+        if not e:
+            return None
+        return update_node(
+            host, proto,
+            last_fail_at=time.time(),
+            fail_count=(e.get("fail_count") or 0) + 1,
+            dial_fail=(e.get("dial_fail") or 0) + 1,
+        )
 
 
 def record_dial_ok(host, proto=None):
-    e = get_node(host, proto)
-    if not e:
-        return None
-    return update_node(host, proto, dial_ok=(e.get("dial_ok") or 0) + 1)
+    with state.pool_lock:
+        con = _db()
+        try:
+            e = _find_light(con, host, proto)
+        finally:
+            con.close()
+        if not e:
+            return None
+        return update_node(host, proto, dial_ok=(e.get("dial_ok") or 0) + 1)
 
 
 def manual_blocked():
@@ -363,10 +481,16 @@ def query_pool(
                     "SELECT DISTINCT country FROM nodes ORDER BY country"
                 )
             ]
+            # Light columns only: ovpn configs (KBs each) stay in the DB;
+            # has_config/ovpn_port cover the pool page, batch probe loads
+            # configs on demand via get_ovpn_map.
             rows = [
                 _row_to_entry(r)
                 for r in con.execute(
-                    f"SELECT * FROM nodes{w} ORDER BY favorite DESC,"
+                    f"SELECT {','.join(_LIGHT_COLS)},"
+                    " (ovpn IS NOT NULL) AS has_config,"
+                    " json_extract(ovpn, '$.port') AS ovpn_port"
+                    f" FROM nodes{w} ORDER BY favorite DESC,"
                     " COALESCE(purity,-1) DESC, sessions ASC LIMIT ? OFFSET ?",
                     args + [per_page, (page - 1) * per_page],
                 )

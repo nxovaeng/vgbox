@@ -299,12 +299,9 @@ def server_stats(line_status_fn):
     except Exception:
         pass
     summary = config.core.pool_summary()
-    recent_rows, _, _ = config.core.query_pool(seen_max="60", per_page=2000)
-    by_country = {}
-    for e in recent_rows:
-        cc = e.get("country") or "?"
-        by_country[cc] = by_country.get(cc, 0) + 1
-    top = sorted(by_country.items(), key=lambda x: -x[1])[:3]
+    # SQL aggregate; the old query_pool(per_page=2000) materialized
+    # 2000 full rows (ovpn configs included) on every dashboard load.
+    top = config.core.recent_country_counts(hours=1)
     lines = [line_status_fn(l) for l in load_lines()]
     ready = [l for l in lines if l["status"] == "ready" and l["current"]]
     db_path = Path(config.core.state.POOL_DB)

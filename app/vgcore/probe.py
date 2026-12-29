@@ -6,6 +6,7 @@ import socket
 import time
 
 from . import state
+from .pool_store import get_ovpn_map
 
 
 def probe_endpoint(node, timeout=2.5):
@@ -61,7 +62,6 @@ def probe_sweep(pool, countries=None):
             for e in pool.values()
             if (e.get("country") or "").upper() == cc
             and now - e["last_seen"] < 2 * 3600
-            and e.get("ovpn")
         ]
         # New/unprobed first so a large backlog does not starve fresh arrivals.
         group.sort(
@@ -75,10 +75,17 @@ def probe_sweep(pool, countries=None):
         targets += group[:80]
     if not targets:
         return 0
+    # Pool entries are light (no ovpn blob); load configs for the
+    # <=80/country probe targets only, drop entries without one.
+    ovpn_map = get_ovpn_map([(e["host"], e["proto"]) for e in targets])
+    targets = [e for e in targets if (e["host"], e["proto"]) in ovpn_map]
+    if not targets:
+        return 0
 
     def one(entry):
         return entry, probe_endpoint(
-            {"host": entry["host"], "ip": entry.get("ip"), "ovpn": entry["ovpn"]}
+            {"host": entry["host"], "ip": entry.get("ip"),
+             "ovpn": ovpn_map[(entry["host"], entry["proto"])]}
         )
 
     alive = 0

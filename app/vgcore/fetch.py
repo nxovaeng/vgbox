@@ -204,6 +204,7 @@ def fetch_nodes(pool_size=None):
         for source, batch, st in ex.map(one, jobs):  # order preserved: direct first
             stats[source] = st
             merge(batch)
+            del batch  # raw CSV + dup configs freed before next source
 
     # Mirror rolling pool: initial import only (pool < 300, known size).
     if pool_size is None or pool_size >= 300:

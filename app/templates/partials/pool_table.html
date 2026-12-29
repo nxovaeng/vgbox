@@ -22,7 +22,7 @@
                         else '共享中' if e.sessions<=100 else '共享高' }}</td>
                 <td data-col="sessions">{{e.sessions}}</td><td data-col="uptime" class="col-opt">{{e.uptime_h if e.uptime_h is not none else '-'}}</td>
                 <td data-col="users" class="col-opt">{{e.total_users if e.total_users is not none else '-'}}</td>
-                <td data-col="score">{{((e.score or 0)/10000)|round(1)}}万</td><td data-col="port" class="col-opt">{{e.ovpn.port if e.ovpn else '-'}}</td>
+                <td data-col="score">{{((e.score or 0)/10000)|round(1)}}万</td><td data-col="port" class="col-opt">{{e.ovpn_port if e.ovpn_port else '-'}}</td>
                 <td data-col="bandwidth" class="col-opt">{{(e.speed_bps/1000000)|round(0) if e.speed_bps else '-'}}M</td>
                 <td data-col="traffic" class="col-opt">{{(e.total_traffic/1000000000)|round(1) if e.total_traffic else '-'}}</td>
                 <td data-col="logtype" class="col-opt">{{e.log_type or '-'}}</td><td data-col="operator" class="col-opt">{{e.operator or '-'}}</td><td data-col="age" class="col-opt">{{e.age_h}}</td>

@@ -12,6 +12,20 @@ from ..pool_groups import group_navigation, line_scope, resolve_group, session_c
 from ..panel import auth, config, lines_config, runtime
 
 
+def _tail_lines(path, n, chunk=262144):
+    """Last n lines without reading the whole (unbounded) log file."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        data = b""
+        while size > 0 and data.count(b"\n") <= n:
+            step = min(chunk, size)
+            size -= step
+            f.seek(size)
+            data = f.read(step) + data
+    return data.decode(errors="ignore").strip().splitlines()[-n:]
+
+
 def _ctx(request, **extra):
     return {
         "prefix": config.PREFIX,
@@ -116,7 +130,7 @@ def register(router: APIRouter, templates):
             e["health"] = config.core.health_score(e, now)
             e["age_h"] = round((now - e.get("first_seen", now)) / 3600, 1)
             e["seen_ago_min"] = round((now - e.get("last_seen", now)) / 60, 1)
-            e["has_config"] = bool(e.get("ovpn"))
+            e["has_config"] = bool(e.get("has_config"))
         return templates.TemplateResponse(
             request,
             "pool.html",
@@ -189,7 +203,7 @@ def register(router: APIRouter, templates):
             return r
         events = []
         try:
-            raw_lines = config.EVENTS_FILE.read_text(encoding="utf-8").strip().splitlines()[-200:]
+            raw_lines = _tail_lines(config.EVENTS_FILE, 200)
             for line_text in reversed(raw_lines):
                 try:
                     events.append(json.loads(line_text))
@@ -203,12 +217,7 @@ def register(router: APIRouter, templates):
                 line["id"], fallback="line", max_len=32
             )
             try:
-                tail = (
-                    (config.WORK / f"singbox-{safe_id}.log")
-                    .read_text(errors="ignore")
-                    .strip()
-                    .splitlines()[-30:]
-                )
+                tail = _tail_lines(config.WORK / f"singbox-{safe_id}.log", 30)
                 singbox_logs[line["name"]] = "\n".join(tail)
             except Exception:
                 singbox_logs[line["name"]] = "（无日志）"
