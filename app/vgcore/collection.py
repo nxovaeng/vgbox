@@ -14,10 +14,26 @@ from .pool_store import (
 )
 from .probe import probe_sweep
 from .purity import purity_sweep
+from .purity_providers import apply_coarse_mark, ip_api_batch
+
+
+def _node_key(n):
+    return f"{n['host']}|{str(n['ovpn']['proto']).lower()}"
+
+
+def _coarse_dirty(info):
+    return bool(info and (info.get("proxy") or info.get("hosting")))
 
 
 def collect_once():
-    """Fetch, enrich, and persist a pool snapshot."""
+    """Fetch, enrich, and persist a pool snapshot.
+
+    ip-api coarse gate: a brand-new node flagged proxy/hosting never
+    enters the pool, and a pooled node flagged by the sweep is deleted
+    (favorite/manual_block marks exempt). Unknown (ip-api failure or
+    no result) always passes: the coarse screen must not veto the
+    unmeasured, or an ip-api outage would empty the pool.
+    """
     with state._collect_lock:
         blocked_hosts, blocked_ips = manual_blocked()
         blacklist = set(state.BLACKLIST)
@@ -28,7 +44,33 @@ def collect_once():
             and n["host"] not in blocked_hosts
             and n.get("ip") not in blocked_ips
         ]
-        pool = merge_pool(load_pool(), nodes)
+        existing = load_pool()
+        new_nodes = [n for n in nodes if _node_key(n) not in existing]
+        # Pre-screen only the new arrivals (~20-30/round, one batch).
+        marks = {}
+        rejected_new = 0
+        if new_nodes:
+            try:
+                marks = ip_api_batch([n.get("ip") for n in new_nodes])
+            except Exception:
+                marks = {}
+            kept = []
+            for n in nodes:
+                info = marks.get(n.get("ip"))
+                if _node_key(n) not in existing and _coarse_dirty(info):
+                    rejected_new += 1
+                    continue
+                kept.append(n)
+            nodes = kept
+        admitted_new = {_node_key(n) for n in nodes} - set(existing)
+        pool = merge_pool(existing, nodes)
+        # Stamp the pre-screen result so the sweep need not redo it.
+        now = time.time()
+        for key in admitted_new:
+            e = pool.get(key)
+            info = marks.get(e.get("ip")) if e else None
+            if e and info:
+                apply_coarse_mark(e, info, now)
         pool = {
             k: e
             for k, e in pool.items()
@@ -43,6 +85,7 @@ def collect_once():
         except Exception:
             pass
 
+        deleted_old = 0
         with state.pool_lock:
             current_blacklist = set(state.BLACKLIST)
             con = _db()
@@ -50,7 +93,7 @@ def collect_once():
                 # Re-read fields other threads may have updated during
                 # the sweep (manual probe/favorite/block, dial counters)
                 # so the snapshot save does not clobber them.
-                marks = {
+                db_marks = {
                     f"{r['host']}|{r['proto']}": dict(r)
                     for r in con.execute(
                         "SELECT host, proto, favorite, manual_block,"
@@ -60,7 +103,7 @@ def collect_once():
                 }
             finally:
                 con.close()
-            for key, cur in marks.items():
+            for key, cur in db_marks.items():
                 if key in pool:
                     e = pool[key]
                     e["favorite"] = bool(cur["favorite"])
@@ -76,7 +119,29 @@ def collect_once():
                 for k, e in pool.items()
                 if (e.get("country") or "").upper() not in current_blacklist
             }
+            # Coarse-flagged pooled nodes are deleted, not just demoted;
+            # favorite/manual_block marks persist (marked, still excluded
+            # from candidates by their own rules).
+            kept_pool = {}
+            for k, e in pool.items():
+                if (
+                    (e.get("proxy_flag") or e.get("hosting"))
+                    and not e.get("favorite")
+                    and not e.get("manual_block")
+                ):
+                    if k in admitted_new:
+                        rejected_new += 1
+                    else:
+                        deleted_old += 1
+                    continue
+                kept_pool[k] = e
+            pool = kept_pool
             save_pool(pool)
+        state.update_last_fetch({
+            "_new": len(admitted_new & set(pool)),
+            "_coarse_rejected": rejected_new + deleted_old,
+            "_pool_total": len(pool),
+        })
         return pool
 
 

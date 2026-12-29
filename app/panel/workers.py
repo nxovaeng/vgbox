@@ -21,9 +21,14 @@ def log_collect():
             else f"{src} {st.get('count')}个/{st.get('ms')}ms"
         )
     if parts:
-        config.log_event(
-            "采集", " · ".join(parts) + f" · 合并 {last_fetch.get('_merged', '?')}"
-        )
+        msg = " · ".join(parts) + f" · 合并 {last_fetch.get('_merged', '?')}"
+        if "_new" in last_fetch:
+            msg += (
+                f" · 新增 {last_fetch['_new']}"
+                f" · 粗筛剔除 {last_fetch.get('_coarse_rejected', 0)}"
+                f" · 池子总数 {last_fetch.get('_pool_total', '?')}"
+            )
+        config.log_event("采集", msg)
 
 
 def prepare_collection():

@@ -336,3 +336,21 @@ class PinnedProtoTests(unittest.TestCase):
         )
         line = lines_config.normalize_line({"whitelist": ["US"]}, existing=existing)
         self.assertEqual((line["pinned_host"], line["pinned_proto"]), ("h", "udp"))
+
+
+class CollectLogTests(unittest.TestCase):
+    def test_log_collect_includes_new_rejected_and_total(self):
+        from unittest import mock
+        from app.panel import workers
+        panel_config.core.state.set_last_fetch({
+            "direct": {"count": 98, "ms": 500, "error": None},
+            "_merged": 339, "_new": 23,
+            "_coarse_rejected": 5, "_pool_total": 4055,
+        })
+        with mock.patch.object(panel_config, "log_event") as log:
+            workers.log_collect()
+        log.assert_called_once_with(
+            "采集",
+            "direct 98个/500ms · 合并 339 · 新增 23"
+            " · 粗筛剔除 5 · 池子总数 4055",
+        )

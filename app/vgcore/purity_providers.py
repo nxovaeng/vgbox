@@ -121,6 +121,48 @@ def _fetch_ipapi_is_raw(ip):
 
 
 
+def ip_api_batch(ips):
+    """Coarse ip-api flags for many IPs: {ip: info}, missing = unknown.
+
+    One batch request per 100 IPs. A failed chunk yields no entries for
+    its IPs (callers must treat unknown as pass, never as dirty), so an
+    ip-api outage cannot empty the pool.
+    """
+    uniq = [ip for ip in dict.fromkeys(ips) if ip]
+    out = {}
+    for i in range(0, len(uniq), 100):
+        chunk = uniq[i:i + 100]
+        body = json.dumps(
+            [{"query": ip, "fields": "query,proxy,hosting,mobile"}
+             for ip in chunk]
+        ).encode()
+        req = urllib.request.Request(
+            "http://ip-api.com/batch",
+            data=body,
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "Mozilla/5.0"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                infos = json.loads(resp.read())
+        except Exception:
+            continue
+        for x in infos if isinstance(infos, list) else []:
+            if isinstance(x, dict) and x.get("query"):
+                out[x["query"]] = x
+    return out
+
+
+def apply_coarse_mark(e, info, now=None):
+    """Stamp ip-api coarse flags onto a pool entry."""
+    e["purity"], e["deductions"] = purity(info)
+    e["purity_source"] = "ip-api"
+    e["proxy_flag"] = info.get("proxy")
+    e["hosting"] = info.get("hosting")
+    e["mobile"] = info.get("mobile")
+    e["purity_at"] = now or time.time()
+
+
 def purity_sweep(pool, limit=None):
     """Coarse pool marking only: ip-api batch proxy/hosting/mobile flags.
 
@@ -155,33 +197,13 @@ def purity_sweep(pool, limit=None):
     cand = cand[:sweep_limit]
     if not cand:
         return 0
+    by_ip = ip_api_batch([e["ip"] for e in cand])
     done = 0
-    # ip-api batch accepts up to 100 queries per request.
-    for i in range(0, len(cand), 100):
-        chunk = cand[i:i + 100]
-        body = json.dumps(
-            [{"query": e["ip"], "fields": "query,proxy,hosting,mobile"}
-             for e in chunk]
-        ).encode()
-        req = urllib.request.Request(
-            "http://ip-api.com/batch",
-            data=body,
-            headers={"Content-Type": "application/json",
-                     "User-Agent": "Mozilla/5.0"},
-        )
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            infos = json.loads(resp.read())
-        by_ip = {x.get("query"): x for x in infos if isinstance(x, dict)}
-        for e in chunk:
-            info = by_ip.get(e["ip"])
-            if info:
-                e["purity"], e["deductions"] = purity(info)
-                e["purity_source"] = "ip-api"
-                e["proxy_flag"] = info.get("proxy")
-                e["hosting"] = info.get("hosting")
-                e["mobile"] = info.get("mobile")
-                e["purity_at"] = now
-                done += 1
+    for e in cand:
+        info = by_ip.get(e["ip"])
+        if info:
+            apply_coarse_mark(e, info, now)
+            done += 1
     return done
 
 

@@ -123,3 +123,9 @@ def set_last_fetch(stats):
     with LAST_FETCH_LOCK:
         LAST_FETCH.clear()
         LAST_FETCH.update(stats)
+
+
+def update_last_fetch(stats):
+    """Merge collect-round counters into the last fetch stats."""
+    with LAST_FETCH_LOCK:
+        LAST_FETCH.update(stats)

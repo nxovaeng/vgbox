@@ -260,5 +260,102 @@ class CoarseSweepTests(unittest.TestCase):
         self.assertTrue(pool["h2|udp"]["hosting"])
 
 
+class CollectGateTests(unittest.TestCase):
+    """ip-api coarse gate at collect time + per-round new/rejected counts."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig = (state.POOL_DB, state._db_ready, state.WORK,
+                      set(state.BLACKLIST))
+        state.WORK = self._tmp.name
+        state.POOL_DB = str(Path(self._tmp.name) / "pool.db")
+        state._db_ready = False
+        state.BLACKLIST = set()
+        state.set_last_fetch({})
+
+    def tearDown(self):
+        (state.POOL_DB, state._db_ready, state.WORK,
+         state.BLACKLIST) = self._orig
+        self._tmp.cleanup()
+
+    def _node(self, host, ip):
+        n = _sample_node(host=host)
+        n["ip"] = ip
+        n["ovpn"] = {**n["ovpn"], "host": ip}
+        return n
+
+    def _seed(self, host, ip, **extra):
+        now = time.time()
+        e = {"host": host, "proto": "udp", "ip": ip, "country": "JP",
+             "sessions": 10, "first_seen": now, "last_seen": now,
+             "seen_count": 3}
+        e.update(extra)
+        pool = pool_store.load_pool()
+        pool[f"{host}|udp"] = e
+        pool_store.save_pool(pool)
+
+    def _collect(self, nodes, batch, sweep=None):
+        from unittest import mock
+        from app.vgcore import collection
+        with mock.patch.object(collection, "fetch_nodes",
+                               return_value=nodes), \
+             mock.patch.object(collection, "ip_api_batch",
+                               return_value=batch), \
+             mock.patch.object(collection, "purity_sweep",
+                               side_effect=sweep or (lambda pool: 0)), \
+             mock.patch.object(collection, "probe_sweep",
+                               return_value=0):
+            return collection.collect_once()
+
+    def test_new_proxy_hosting_nodes_never_enter_pool(self):
+        nodes = [self._node("clean", "203.0.113.1"),
+                 self._node("dirty", "203.0.113.2"),
+                 self._node("hosted", "203.0.113.3")]
+        batch = {
+            "203.0.113.1": {"query": "203.0.113.1", "proxy": False,
+                            "hosting": False, "mobile": False},
+            "203.0.113.2": {"query": "203.0.113.2", "proxy": True,
+                            "hosting": False, "mobile": False},
+            "203.0.113.3": {"query": "203.0.113.3", "proxy": False,
+                            "hosting": True, "mobile": False},
+        }
+        pool = self._collect(nodes, batch)
+        self.assertEqual(set(pool), {"clean|udp"})
+        self.assertEqual(pool["clean|udp"]["purity"], 100)
+        stats = state.get_last_fetch()
+        self.assertEqual(stats["_new"], 1)
+        self.assertEqual(stats["_coarse_rejected"], 2)
+        self.assertEqual(stats["_pool_total"], 1)
+        self.assertIsNone(pool_store.get_node("dirty"))
+
+    def test_flagged_old_node_deleted_favorite_and_block_exempt(self):
+        self._seed("old-dirty", "203.0.113.4")
+        self._seed("old-fav", "203.0.113.5", favorite=True)
+        self._seed("old-block", "203.0.113.6", manual_block=True)
+
+        def sweep(pool):
+            for e in pool.values():
+                e["proxy_flag"] = True
+            return len(pool)
+
+        pool = self._collect([], {}, sweep=sweep)
+        self.assertNotIn("old-dirty|udp", pool)
+        self.assertIn("old-fav|udp", pool)
+        self.assertIn("old-block|udp", pool)
+        self.assertTrue(pool["old-fav|udp"]["proxy_flag"])
+        stats = state.get_last_fetch()
+        self.assertEqual(stats["_new"], 0)
+        self.assertEqual(stats["_coarse_rejected"], 1)
+        self.assertEqual(stats["_pool_total"], 2)
+
+    def test_ip_api_failure_admits_new_nodes(self):
+        # Batch failure / no result = unknown = pass, never dirty.
+        pool = self._collect([self._node("unknown", "203.0.113.7")], {})
+        self.assertIn("unknown|udp", pool)
+        stats = state.get_last_fetch()
+        self.assertEqual(stats["_new"], 1)
+        self.assertEqual(stats["_coarse_rejected"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
