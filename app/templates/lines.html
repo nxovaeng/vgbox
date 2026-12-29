@@ -115,11 +115,7 @@
         f.elements.pp_cap_dc.value = p.hard_caps.datacenter_consensus ?? '';
         f.elements.pp_cap_vp.value = p.hard_caps.vpn_proxy_consensus ?? '';
         f.elements.pp_cap_op.value = p.hard_caps.operator ?? '';
-        for (const k of PURITY_SOURCE_KEYS) {
-            const sc = p.sources[k] || { enabled: true, weight: 1 };
-            f.elements['pp_src_en_' + k].checked = !!sc.enabled;
-            f.elements['pp_src_w_' + k].value = sc.weight;
-        }
+        // presets change mode/weights only; source enable/weight is user config, keep it
         for (const k of PURITY_FIELD_KEYS) {
             const fc = p.fields[k] || { enabled: true, weight: 0 };
             f.elements['pp_fld_en_' + k].checked = !!fc.enabled;
