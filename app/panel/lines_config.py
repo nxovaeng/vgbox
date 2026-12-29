@@ -34,6 +34,8 @@ def default_lines():
             "min_health": 0,
             "require_probe_ok": False,
             "exclude_operators": "",
+            "isp_include": "",
+            "isp_exclude": "",
             "pinned_host": "",
             "pinned_proto": "",
             "entry_username": "",
@@ -59,6 +61,8 @@ def default_lines():
             "min_health": 0,
             "require_probe_ok": False,
             "exclude_operators": "",
+            "isp_include": "",
+            "isp_exclude": "",
             "pinned_host": "",
             "pinned_proto": "",
             "entry_username": "",
@@ -80,6 +84,8 @@ def load_lines():
                 ln.setdefault("min_health", 0)
                 ln.setdefault("require_probe_ok", False)
                 ln.setdefault("exclude_operators", "")
+                ln.setdefault("isp_include", "")
+                ln.setdefault("isp_exclude", "")
                 ln.setdefault("pinned_host", "")
                 ln.setdefault("pinned_proto", "")
                 ln["purity_profile"] = config.core.normalize_purity_profile(
@@ -167,6 +173,8 @@ def normalize_line(raw, existing=None):
     line["min_health"] = max(0, min(100, config.core.toint(raw.get("min_health"), 0)))
     line["require_probe_ok"] = bool(raw.get("require_probe_ok", False))
     line["exclude_operators"] = str(raw.get("exclude_operators") or "")[:200]
+    line["isp_include"] = str(raw.get("isp_include") or "").strip()[:200]
+    line["isp_exclude"] = str(raw.get("isp_exclude") or "").strip()[:200]
     if "pinned_host" in raw:
         line["pinned_host"] = str(raw.get("pinned_host") or "")[:80]
         line["pinned_proto"] = str(raw.get("pinned_proto") or "").lower()[:16]
@@ -237,6 +245,8 @@ def rank_line(line, nodes, pool):
             for x in str(line.get("exclude_operators") or "").split(",")
             if x.strip()
         ],
+        "isp_include": config.core.isp_keywords(line.get("isp_include")),
+        "isp_exclude": config.core.isp_keywords(line.get("isp_exclude")),
     }
     return config.core.rank(filtered, req, pool)
 

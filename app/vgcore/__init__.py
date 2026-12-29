@@ -49,7 +49,7 @@ from .purity import (
     score_exit,
     score_exit_detail,
 )
-from .ranking import health_score, rank, tier_of
+from .ranking import health_score, isp_keywords, isp_mismatch, rank, tier_of
 from .state import toint
 
 __all__ = [
@@ -101,4 +101,6 @@ __all__ = [
     "health_score",
     "tier_of",
     "rank",
+    "isp_keywords",
+    "isp_mismatch",
 ]

@@ -176,10 +176,60 @@ class PanelLogicTests(unittest.TestCase):
         self.assertIn("纯净度检测与权重", lines_html)
         self.assertIn("pp_src_en_ip-api", lines_html)
         self.assertIn("pp_fld_w_datacenter", lines_html)
+        self.assertIn('name="isp_include"', lines_html)
+        self.assertIn('name="isp_exclude"', lines_html)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IspFilterTests(unittest.TestCase):
+    def test_normalize_line_isp_fields_default_empty(self):
+        line = lines_config.normalize_line({"whitelist": ["US"]})
+        self.assertEqual((line["isp_include"], line["isp_exclude"]), ("", ""))
+        line = lines_config.normalize_line({
+            "whitelist": ["US"], "isp_include": " Ziply,AS20055 ",
+            "isp_exclude": "bbtec,AS17676"})
+        self.assertEqual(line["isp_include"], "Ziply,AS20055")
+        self.assertEqual(line["isp_exclude"], "bbtec,AS17676")
+        for d in lines_config.default_lines():
+            self.assertEqual((d["isp_include"], d["isp_exclude"]), ("", ""))
+
+    def test_verify_exit_isp_blocks_auto_but_pin_only_reports(self):
+        from unittest import mock
+        from app.panel import singbox_runner
+        line = lines_config.normalize_line({
+            "whitelist": ["JP"], "residential_only": False,
+            "min_purity": 0, "isp_exclude": "bbtec,AS17676",
+            "entry_username": "u", "entry_password": "p",
+            "purity_profile": {"sources": {
+                k: {"enabled": k == "ip-api", "weight": 1.0}
+                for k in ("ip-api", "scamalytics", "proxycheck",
+                          "ipapi.is", "abuseipdb")}},
+        })
+        node = {"host": "h", "sessions": 10, "ovpn": {"proto": "udp"}}
+        info = {"query": "203.0.113.9", "countryCode": "JP",
+                "isp": "SoftBank BBTEC", "as": "AS17676 SoftBank Corp.",
+                "proxy": False, "hosting": False, "mobile": False}
+        fake_run = mock.Mock(returncode=0, stdout="1250000")
+        with mock.patch.object(singbox_runner, "curl_entry",
+                               return_value=(0, 0.1, "ip=203.0.113.9", 200)), \
+             mock.patch.object(singbox_runner.config.core.state,
+                               "fetch_json", return_value=info), \
+             mock.patch.object(singbox_runner.subprocess, "run",
+                               return_value=fake_run):
+            verdict = singbox_runner.verify_exit(line, node)
+            self.assertIsInstance(verdict, str)
+            self.assertIn("isp/as excluded", verdict)
+            pinned = singbox_runner.verify_exit(line, node, pinned=True)
+            self.assertIsInstance(pinned, dict)
+            self.assertTrue(any("not enforced" in d and "isp/as" in d
+                                for d in pinned["deductions"]))
+            line["isp_exclude"] = ""
+            line["isp_include"] = "ziply"
+            verdict = singbox_runner.verify_exit(line, node)
+            self.assertIn("not in include", verdict)
 
 
 class PinnedProtoTests(unittest.TestCase):

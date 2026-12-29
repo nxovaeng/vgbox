@@ -175,10 +175,19 @@ def verify_exit(line, node, pinned=False):
     if cc in (config.SETTINGS.get("blacklist") or []):
         return f"exit country {cc} blacklisted"
     min_p = lines_config.effective_min_purity(line)
+    isp_reason = config.core.isp_mismatch(
+        line.get("isp_include"), line.get("isp_exclude"),
+        info.get("isp"), info.get("as"))
     if pinned:
         deductions = deductions + [
             f"pinned manual exit, purity {score} (line min {min_p}) not enforced"
         ]
+        if isp_reason:
+            deductions = deductions + [
+                f"pinned manual exit, {isp_reason} not enforced"
+            ]
+    elif isp_reason:
+        return isp_reason
     elif line["residential_only"] and (info.get("proxy") or info.get("hosting")):
         return f"not residential (proxy={info.get('proxy')} hosting={info.get('hosting')})"
     if not pinned and score < min_p:

@@ -21,6 +21,33 @@ def health_score(e, now=None):
     return max(0, min(100, round(score)))
 
 
+def isp_keywords(v):
+    """Normalize an isp_include/isp_exclude value (comma string or list)
+    to a lowercase keyword list."""
+    if isinstance(v, str):
+        v = v.split(",")
+    return [str(x).strip().lower() for x in (v or []) if str(x).strip()]
+
+
+def isp_mismatch(include, exclude, *texts):
+    """Case-insensitive substring match of ISP/ASN keywords against texts
+    (pool operator at candidate stage; ip-api isp+as at exit stage, so
+    'AS17676' matches the as field). Returns a reason string or None.
+    Empty/unknown text passes: coarse screening must not veto the
+    unmeasured; the exit stage judges with real isp/as."""
+    text = " ".join(str(t) for t in texts if t).strip()
+    if not text:
+        return None
+    low = text.lower()
+    for kw in isp_keywords(exclude):
+        if kw in low:
+            return f"isp/as excluded by '{kw}' ({text})"
+    inc = isp_keywords(include)
+    if inc and not any(kw in low for kw in inc):
+        return f"isp/as not in include list {inc} ({text})"
+    return None
+
+
 def tier_of(e, now=None):
     """hot: fresh + reachable + healthy; cold: stale or failing; else warm."""
     now = time.time() if now is None else now
@@ -65,6 +92,9 @@ def rank(nodes, req, pool, now=None):
             op = (n.get("operator") or e.get("operator") or "").lower()
             if any(x in op for x in excl_ops):
                 continue
+        if isp_mismatch(req.get("isp_include"), req.get("isp_exclude"),
+                        n.get("operator") or e.get("operator")):
+            continue
         if req.get("require_probe_ok") and not (
             e.get("probe_ms") is not None and now - e.get("probe_at", 0) < 2 * 3600
         ):

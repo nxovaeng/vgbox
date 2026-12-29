@@ -129,6 +129,37 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(len(ranked), 1)
         self.assertEqual(ranked[0]["host"], "upper")
 
+    def test_rank_isp_include_exclude_and_empty_operator_passes(self):
+        now = time.time()
+        nodes = [
+            {**_sample_node(host="ziply"), "operator": "Ziply Fiber"},
+            {**_sample_node(host="bbtec"), "operator": "SoftBank bbtec"},
+            {**_sample_node(host="unknown"), "operator": ""},
+            {**_sample_node(host="none-op")},
+        ]
+        req = {"countries": ["JP"], "protocols": ["udp"],
+               "isp_include": ["ziply"], "isp_exclude": ["bbtec"]}
+        hosts = {n["host"] for n in ranking.rank(
+            [dict(n) for n in nodes], req, {}, now=now)}
+        # bbtec excluded, non-matching known operator would drop,
+        # empty/missing operator passes coarse screen to exit stage
+        self.assertEqual(hosts, {"ziply", "unknown", "none-op"})
+        req2 = {"countries": ["JP"], "protocols": ["udp"],
+                "isp_exclude": "softbank"}
+        hosts2 = {n["host"] for n in ranking.rank(
+            [dict(n) for n in nodes], req2, {}, now=now)}
+        self.assertEqual(hosts2, {"ziply", "unknown", "none-op"})
+
+    def test_isp_mismatch_asn_and_case_insensitive(self):
+        self.assertIsNone(ranking.isp_mismatch(
+            "AS20055", "", "Ziply Fiber", "AS20055 Ziply Fiber, LLC"))
+        self.assertIn("excluded", ranking.isp_mismatch(
+            "", "as17676", "SoftBank BBTEC", "AS17676 SoftBank Corp."))
+        self.assertIn("not in include", ranking.isp_mismatch(
+            ["ziply"], "", "Commufa", "AS18126 Chubu"))
+        self.assertIsNone(ranking.isp_mismatch(["ziply"], ["bbtec"], "", None))
+        self.assertIsNone(ranking.isp_mismatch("", "", "anything", "AS1"))
+
     def test_score_exit_dedupes_operators_in_strict_mode(self):
         sc, notes = score_exit(
             [
