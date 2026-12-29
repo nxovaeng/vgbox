@@ -132,6 +132,7 @@ def default_settings():
         "min_purity": 60,
         "pool_per_page": 20,
         "collect_interval_min": 30,
+        "collect_intervals": {},
         "extra_csv_urls": "",
         "fetch_proxy_url": "",
         "panel_password_hash": "",
@@ -160,6 +161,9 @@ def load_settings():
         st["entry_password"] = os.environ["ENTRY_PASSWORD"]
     if TOKEN:
         st["api_token"] = TOKEN
+    st["collect_intervals"] = core.state.normalize_collect_intervals(
+        st.get("collect_intervals")
+    )
     return st
 
 
@@ -179,6 +183,9 @@ def apply_settings():
         if u.strip().startswith(("http://", "https://"))
     ]
     core.state.FETCH_PROXY_URL = SETTINGS.get("fetch_proxy_url") or ""
+    core.state.COLLECT_INTERVALS = core.state.normalize_collect_intervals(
+        SETTINGS.get("collect_intervals")
+    )
 
 
 def save_settings():
@@ -200,6 +207,9 @@ def mask_settings(settings_dict):
     sc = dict(settings_dict.get("scamalytics") or {})
     sc["key"] = "***" if sc.get("key") else ""
     st["scamalytics"] = sc
+    st["collect_intervals"] = core.state.normalize_collect_intervals(
+        settings_dict.get("collect_intervals")
+    )
     st.pop("panel_password_hash", None)
     st.pop("api_token", None)
     return st

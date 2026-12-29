@@ -128,7 +128,11 @@ def _fetch_csv(url, proxy=""):
             raise RuntimeError(f"proxy fetch failed rc={r.returncode}")
         return r.stdout
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    # 30s socket timeout: sources fetch in parallel so a slow forwarder
+    # (Vercel function cold start + upstream CSV fetch, observed up to
+    # ~14s and occasional HTTP500) never blocks the others, but the
+    # round still waits for it -- cap the wait instead of 60s.
+    with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read().decode(errors="ignore")
 
 
@@ -157,8 +161,33 @@ def _source_label(url):
     return parsed.netloc or url[:40]
 
 
-def fetch_nodes(pool_size=None):
-    """Multi-viewpoint fetch: direct + extra forwarders + https-proxy + mirror."""
+def source_jobs():
+    """Configured fetch sources as (url, label, proxy) in merge order.
+
+    Labels are the per-source interval keys and the names in the
+    collect log: direct / mirror-data / fetch-proxy fixed, extra
+    forwarders by host (secret path never included)."""
+    jobs = [
+        (state.VPNGATE_API, "direct", ""),
+        (state.MIRROR_DATA_URL, "mirror-data", ""),
+    ]
+    for u in state.EXTRA_CSV_URLS:
+        if isinstance(u, str) and u.startswith(("http://", "https://")):
+            jobs.append((u, _source_label(u), ""))
+    if state.FETCH_PROXY_URL:
+        jobs.append((state.VPNGATE_API, "fetch-proxy", state.FETCH_PROXY_URL))
+    return jobs
+
+
+def source_labels():
+    return [label for _url, label, _proxy in source_jobs()]
+
+
+def fetch_nodes(pool_size=None, only=None):
+    """Multi-viewpoint fetch: direct + extra forwarders + https-proxy + mirror.
+
+    only: optional set of source labels to pull this round (per-source
+    collect intervals); None pulls every configured source."""
     nodes, seen = [], {}
     stats = {}
 
@@ -173,15 +202,9 @@ def fetch_nodes(pool_size=None):
                 seen[k] = n
                 nodes.append(n)
 
-    jobs = [
-        (state.VPNGATE_API, "direct", ""),
-        (state.MIRROR_DATA_URL, "mirror-data", ""),
-    ]
-    for u in state.EXTRA_CSV_URLS:
-        if isinstance(u, str) and u.startswith(("http://", "https://")):
-            jobs.append((u, _source_label(u), ""))
-    if state.FETCH_PROXY_URL:
-        jobs.append((state.VPNGATE_API, "proxy", state.FETCH_PROXY_URL))
+    jobs = source_jobs()
+    if only is not None:
+        jobs = [j for j in jobs if j[1] in only]
 
     def one(job):
         url, source, proxy = job
@@ -206,8 +229,11 @@ def fetch_nodes(pool_size=None):
             merge(batch)
             del batch  # raw CSV + dup configs freed before next source
 
-    # Mirror rolling pool: initial import only (pool < 300, known size).
-    if pool_size is None or pool_size >= 300:
+    # Mirror rolling pool: initial import only (pool < 300, known size),
+    # tied to the mirror-data schedule when pulling a subset.
+    if pool_size is None or pool_size >= 300 or (
+        only is not None and "mirror-data" not in only
+    ):
         stats["_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         stats["_merged"] = len(nodes)
         state.set_last_fetch(stats)

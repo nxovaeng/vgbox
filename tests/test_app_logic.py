@@ -354,3 +354,54 @@ class CollectLogTests(unittest.TestCase):
             "direct 98个/500ms · 合并 339 · 新增 23"
             " · 粗筛剔除 5 · 池子总数 4055",
         )
+
+class CollectIntervalsSettingsTests(unittest.TestCase):
+    def test_settings_save_normalizes_collect_intervals(self):
+        from unittest import mock
+        from app.routes import settings_api
+        orig = dict(panel_config.SETTINGS)
+        try:
+            with mock.patch.object(panel_config, "save_settings") as save:
+                # save_settings also apply_settings(); emulate apply only
+                save.side_effect = panel_config.apply_settings
+                code, _ = settings_api.apply_settings_update({
+                    "collect_intervals": {
+                        "vg.zro.qzz.io": 5,
+                        "vg.nxova.de5.net": 60,
+                        "direct": "",
+                        "mirror-data": "bad",
+                        "fetch-proxy": 99999,
+                    },
+                })
+            self.assertEqual(code, 200)
+            self.assertEqual(
+                panel_config.SETTINGS["collect_intervals"],
+                {"vg.zro.qzz.io": 5, "vg.nxova.de5.net": 60,
+                 "fetch-proxy": 1440},
+            )
+            self.assertEqual(
+                panel_config.core.state.COLLECT_INTERVALS,
+                panel_config.SETTINGS["collect_intervals"],
+            )
+        finally:
+            panel_config.SETTINGS.clear()
+            panel_config.SETTINGS.update(orig)
+            panel_config.apply_settings()
+
+    def test_settings_template_renders_per_source_interval_rows(self):
+        env = Environment(
+            loader=FileSystemLoader(str(APP_DIR / "templates")),
+            autoescape=True,
+        )
+        st = panel_config.mask_settings(panel_config.default_settings())
+        html = env.get_template("settings.html").render(
+            prefix="", csrf_token="t", st=st,
+            collect_sources=[
+                {"label": "direct", "minutes": ""},
+                {"label": "vg.nxova.de5.net", "minutes": 60},
+            ],
+        )
+        self.assertIn('data-ci="direct"', html)
+        self.assertIn('data-ci="vg.nxova.de5.net"', html)
+        self.assertIn('value="60"', html)
+

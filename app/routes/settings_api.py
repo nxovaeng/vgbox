@@ -72,6 +72,12 @@ def apply_settings_update(raw):
         config.SETTINGS["collect_interval_min"] = min(
             1440, max(1, config.core.toint(raw["collect_interval_min"], 30))
         )
+    if "collect_intervals" in raw:
+        config.SETTINGS["collect_intervals"] = (
+            config.core.state.normalize_collect_intervals(
+                raw.get("collect_intervals")
+            )
+        )
     if raw.get("panel_username"):
         config.SETTINGS["panel_username"] = str(raw["panel_username"])[:64]
     if raw.get("panel_password"):

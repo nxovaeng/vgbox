@@ -194,7 +194,18 @@ def register(router: APIRouter, templates):
         return templates.TemplateResponse(
             request,
             "settings.html",
-            _ctx(request, st=config.mask_settings(config.SETTINGS)),
+            _ctx(
+                request,
+                st=config.mask_settings(config.SETTINGS),
+                collect_sources=[
+                    {
+                        "label": label,
+                        "minutes": (config.SETTINGS.get("collect_intervals")
+                                    or {}).get(label, ""),
+                    }
+                    for label in config.core.source_labels()
+                ],
+            ),
         )
 
     @router.get("/logs", response_class=HTMLResponse)

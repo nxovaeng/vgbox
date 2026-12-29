@@ -40,6 +40,14 @@ PURITY_SWEEP_LIMIT = int(os.environ.get("PURITY_SWEEP_LIMIT", "100"))
 BLACKLIST = set()
 EXTRA_CSV_URLS = []
 FETCH_PROXY_URL = ""
+# Per-source collect interval in minutes, keyed by source label
+# (direct / mirror-data / fetch-proxy / extra-source host). Sources
+# absent here use the panel default (collect_interval_min, 30).
+COLLECT_INTERVALS = {}
+# Last collect attempt per source label (epoch seconds); the collector
+# tick pulls only sources whose interval has elapsed. Manual refresh
+# (collect_once with no filter) resets every label.
+SOURCE_LAST_FETCH = {}
 SCAMALYTICS = {
     "user": "",
     "key": "",
@@ -62,6 +70,23 @@ def toint(x, d=0):
         return int(x)
     except Exception:
         return d
+
+
+def normalize_collect_intervals(raw):
+    """{source label: minutes 1..1440}; blank/invalid entries dropped
+    so the source falls back to the panel default interval."""
+    out = {}
+    if isinstance(raw, dict):
+        for label, minutes in raw.items():
+            label = str(label or "").strip()[:128]
+            if not label or minutes in (None, ""):
+                continue
+            try:
+                minutes = int(round(float(minutes)))
+            except (TypeError, ValueError):
+                continue
+            out[label] = max(1, min(1440, minutes))
+    return out
 
 
 def iso_age_h(ts):

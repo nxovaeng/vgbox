@@ -8,9 +8,9 @@
         <h3>池子与筛选</h3>
         <label>出口纯净度下限 <input name="min_purity" type="number" min="0" max="100" value="{{st.min_purity}}"></label>
         <label>IP池每页条数 <input name="pool_per_page" type="number" min="5" max="200" value="{{st.pool_per_page}}"></label>
-        <label>刷新间隔（分钟） <input name="collect_interval_min" type="number" min="1" max="1440"
+        <label>默认刷新间隔（分钟） <input name="collect_interval_min" type="number" min="1" max="1440"
                 value="{{st.collect_interval_min}}"></label>
-        <p class="dim">刷新间隔改后下一轮收集生效；出口纯净度下限是 IP 池筛选默认值。</p>
+        <p class="dim">各采集源可单独配间隔（见下「多视角拉取源」），留空用默认；改后一分钟内生效。出口纯净度下限是 IP 池筛选默认值。</p>
         <h3>多视角拉取源</h3>
         <p class="dim">官方 CSV 按请求方出口分发不同子集。额外转发源（CF Worker/Vercel 函数，返回官方 CSV 原文）逗号分隔；https 代理（如 ur.io US）填完整代理
             URL，通过它拉一份美国视角。填 - 清除代理。</p>
@@ -18,6 +18,11 @@
                 placeholder="https://xxx.workers.dev/,https://xxx.vercel.app/api"></label>
         <label>拉取代理 <input name="fetch_proxy_url" type="password" value="{{st.fetch_proxy_url}}" size="60"
                 placeholder="https://token...:port"></label>
+        <p class="dim">每源采集间隔（分钟，留空=默认 {{st.collect_interval_min}}）：CF 出口轮换快可配小（如 5），慢源（如 Vercel）可配 60。新增转发源保存后此处会出现对应行。</p>
+        {% for src in collect_sources %}
+        <label>{{src.label}} <input data-ci="{{src.label}}" type="number" min="1" max="1440"
+                value="{{src.minutes}}" placeholder="默认" style="width:80px"></label>
+        {% endfor %}
         <h3>入口默认账号</h3>
         <label>用户名 <input name="entry_username" value="{{st.entry_username}}"></label>
         <label>密码 <input name="entry_password" type="password" value="{{st.entry_password}}"></label>
@@ -47,6 +52,10 @@
 <script>
     async function save(f) {
         const d = new FormData(f);
+        const collect_intervals = {};
+        f.querySelectorAll('[data-ci]').forEach(el => {
+            if (el.value !== '') collect_intervals[el.dataset.ci] = parseInt(el.value);
+        });
         const [s, j] = await post('{{prefix}}/api/settings', {
             blacklist: d.get('blacklist'), entry_username: d.get('entry_username'),
             entry_password: d.get('entry_password'),
@@ -58,7 +67,7 @@
             panel_password: d.get('panel_password'),
             min_purity: parseInt(d.get('min_purity')),
             pool_per_page: parseInt(d.get('pool_per_page')),
-            collect_interval_min: parseInt(d.get('collect_interval_min')), extra_csv_urls: d.get('extra_csv_urls'), fetch_proxy_url: d.get('fetch_proxy_url')
+            collect_interval_min: parseInt(d.get('collect_interval_min')), collect_intervals, extra_csv_urls: d.get('extra_csv_urls'), fetch_proxy_url: d.get('fetch_proxy_url')
         });
         if (s === 200) { alert('已保存'); location.reload(); } else alert('保存失败: ' + (j.error || s)); return false;
     }

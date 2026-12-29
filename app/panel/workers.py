@@ -152,16 +152,21 @@ def _health_line(line):
 
 
 def start_background_workers():
-    def interval_secs():
-        return max(
-            1, config.core.toint(config.SETTINGS.get("collect_interval_min"), 30)
-        ) * 60
+    def interval_spec():
+        # Per-source minutes; unlisted sources use the default.
+        # Read fresh each tick so panel changes apply within a minute.
+        return {
+            "default_min": max(
+                1, config.core.toint(config.SETTINGS.get("collect_interval_min"), 30)
+            ),
+            "intervals": config.SETTINGS.get("collect_intervals") or {},
+        }
     threading.Thread(
         target=config.core.collection.collector,
         kwargs={
             "before_collect": prepare_collection,
             "on_collect": log_collect,
-            "interval": interval_secs,
+            "interval": interval_spec,
         },
         daemon=True,
     ).start()

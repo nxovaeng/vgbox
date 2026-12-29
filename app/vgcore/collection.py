@@ -5,7 +5,7 @@ import gc
 import time
 
 from . import state
-from .fetch import fetch_nodes
+from .fetch import fetch_nodes, source_labels
 from .pool_store import (
     _db,
     apply_collect,
@@ -45,8 +45,11 @@ def _release_memory():
         pass
 
 
-def collect_once():
+def collect_once(only=None):
     """Fetch, enrich, and persist a pool snapshot.
+
+    only: optional set of source labels due this round (per-source
+    intervals); None pulls every source (manual refresh / startup).
 
     ip-api coarse gate: a brand-new node flagged proxy/hosting never
     enters the pool, and a pooled node flagged by the sweep is deleted
@@ -60,11 +63,19 @@ def collect_once():
     materialized and re-serialized all ~3300 ovpn configs per round.
     """
     with state._collect_lock:
+        # Attempt time counts even if a source fails: a broken/slow
+        # forwarder retries on its own interval, not every tick.
+        attempted = source_labels() if only is None else [
+            label for label in source_labels() if label in only
+        ]
+        now_attempt = time.time()
+        for label in attempted:
+            state.SOURCE_LAST_FETCH[label] = now_attempt
         blocked_hosts, blocked_ips = manual_blocked()
         blacklist = set(state.BLACKLIST)
         nodes = [
             n
-            for n in fetch_nodes(pool_size=pool_count())
+            for n in fetch_nodes(pool_size=pool_count(), only=only)
             if (n.get("country") or "").upper() not in blacklist
             and n["host"] not in blocked_hosts
             and n.get("ip") not in blocked_ips
@@ -217,16 +228,72 @@ def collect_once():
         return pool
 
 
-def collector(before_collect=None, on_collect=None, interval=None):
+def due_sources(now, last, intervals_min, default_min, labels=None):
+    """Source labels whose collect interval has elapsed.
+
+    intervals_min maps label -> minutes; unlisted sources use
+    default_min. Never-attempted sources (startup, newly added
+    forwarder URL) are due immediately."""
+    due = []
+    for label in (source_labels() if labels is None else labels):
+        minutes = (intervals_min or {}).get(label, default_min)
+        try:
+            minutes = max(1, min(1440, int(round(float(minutes)))))
+        except (TypeError, ValueError):
+            minutes = default_min
+        attempted = (last or {}).get(label)
+        if attempted is None or now - attempted >= minutes * 60:
+            due.append(label)
+    return due
+
+
+def _interval_spec(interval):
+    """Normalize collector interval config to (default_min, intervals).
+
+    Accepts a callable returning either, a dict
+    {"default_min": m, "intervals": {label: m}}, or legacy seconds."""
+    spec = interval() if callable(interval) else interval
+    if isinstance(spec, dict):
+        default_min = spec.get("default_min", 30)
+        intervals = state.normalize_collect_intervals(spec.get("intervals"))
+    elif spec is None:
+        default_min, intervals = state.COLLECT_INTERVAL / 60, {}
+    else:
+        default_min, intervals = spec / 60, {}
+    try:
+        default_min = max(1, min(1440, int(round(float(default_min)))))
+    except (TypeError, ValueError):
+        default_min = 30
+    return default_min, intervals
+
+
+def collector(before_collect=None, on_collect=None, interval=None,
+              tick=60, _now=time.time, _sleep=time.sleep, _max_rounds=None):
+    """Tick every `tick` seconds; pull only sources that are due.
+
+    All sources due (startup, uniform 30min config) behaves exactly
+    like the old whole-round collect. A fast-rotating CF forwarder can
+    run every few minutes while a slow Vercel one runs hourly; the
+    collect log then lists only the sources pulled that round."""
+    rounds = 0
     while True:
         try:
-            if before_collect:
-                before_collect()
-            collect_once()
-            if on_collect:
-                on_collect()
+            default_min, intervals = _interval_spec(interval)
+            labels = source_labels()
+            for stale in set(state.SOURCE_LAST_FETCH) - set(labels):
+                del state.SOURCE_LAST_FETCH[stale]
+            due = due_sources(
+                _now(), state.SOURCE_LAST_FETCH, intervals, default_min, labels
+            )
+            if due:
+                if before_collect:
+                    before_collect()
+                collect_once(only=set(due))
+                if on_collect:
+                    on_collect()
         except Exception:
             pass
-        # interval may be a callable so settings changes apply next round
-        secs = interval() if callable(interval) else interval
-        time.sleep(max(1, secs if secs is not None else state.COLLECT_INTERVAL))
+        rounds += 1
+        if _max_rounds is not None and rounds >= _max_rounds:
+            return
+        _sleep(max(1, tick))

@@ -5,6 +5,7 @@ from .fetch import (
     fetch_mirror_nodes,
     fetch_nodes,
     parse_csv,
+    source_labels,
 )
 from .ovpn import (
     build_endpoint,
@@ -31,7 +32,7 @@ from .pool_store import (
     update_node,
 )
 from . import collection
-from .collection import collect_once, collector
+from .collection import collect_once, collector, due_sources
 from .probe import preprobe, probe_endpoint, probe_sweep
 from .purity import (
     ABUSE_BAD_CATEGORIES,
@@ -88,6 +89,8 @@ __all__ = [
     "parse_csv",
     "fetch_mirror_nodes",
     "fetch_nodes",
+    "source_labels",
+    "due_sources",
     "purity",
     "check_purity_scamalytics",
     "check_purity_proxycheck",

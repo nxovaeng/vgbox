@@ -285,6 +285,99 @@ class CoarseSweepTests(unittest.TestCase):
         self.assertTrue(pool["h2|udp"]["hosting"])
 
 
+
+class PerSourceIntervalTests(unittest.TestCase):
+    """Per-source collect intervals: due check + subset fetch + tick."""
+
+    def setUp(self):
+        self._orig = (list(state.EXTRA_CSV_URLS), state.FETCH_PROXY_URL,
+                      dict(state.SOURCE_LAST_FETCH))
+        state.EXTRA_CSV_URLS = [
+            "https://vg.zro.qzz.io/secret-a",
+            "https://vg.nxova.de5.net/secret-b",
+        ]
+        state.FETCH_PROXY_URL = ""
+        state.SOURCE_LAST_FETCH.clear()
+
+    def tearDown(self):
+        (state.EXTRA_CSV_URLS, state.FETCH_PROXY_URL,
+         last) = self._orig
+        state.SOURCE_LAST_FETCH.clear()
+        state.SOURCE_LAST_FETCH.update(last)
+
+    def test_source_labels_use_host_without_secret_path(self):
+        self.assertEqual(
+            fetch.source_labels(),
+            ["direct", "mirror-data", "vg.zro.qzz.io", "vg.nxova.de5.net"],
+        )
+
+    def test_due_sources_default_and_per_source(self):
+        from app.vgcore import collection
+        now = 100000.0
+        labels = fetch.source_labels()
+        # Never attempted: everything due (startup = old behavior).
+        self.assertEqual(
+            collection.due_sources(now, {}, {}, 30, labels), labels)
+        last = {label: now - 6 * 60 for label in labels}
+        intervals = {"vg.zro.qzz.io": 5, "vg.nxova.de5.net": 60}
+        # 6min elapsed: CF (5) due, default-30 and Vercel-60 not.
+        self.assertEqual(
+            collection.due_sources(now, last, intervals, 30, labels),
+            ["vg.zro.qzz.io"],
+        )
+        last = {label: now - 31 * 60 for label in labels}
+        self.assertEqual(
+            collection.due_sources(now, last, intervals, 30, labels),
+            ["direct", "mirror-data", "vg.zro.qzz.io"],
+        )
+
+    def test_fetch_nodes_only_pulls_due_sources(self):
+        from unittest import mock
+        pulled = []
+
+        def fake_csv(url, proxy=""):
+            pulled.append(url)
+            return ""
+
+        with mock.patch.object(fetch, "_fetch_csv", side_effect=fake_csv):
+            fetch.fetch_nodes(pool_size=1000, only={"vg.zro.qzz.io"})
+        self.assertEqual(pulled, ["https://vg.zro.qzz.io/secret-a"])
+        stats = state.get_last_fetch()
+        self.assertIn("vg.zro.qzz.io", stats)
+        self.assertNotIn("direct", stats)
+
+    def test_collector_tick_pulls_only_due(self):
+        from unittest import mock
+        from app.vgcore import collection
+        clock = [100000.0]
+        rounds = []
+
+        def fake_collect(only=None):
+            rounds.append(set(only or []))
+            for label in (only or []):
+                state.SOURCE_LAST_FETCH[label] = clock[0]
+
+        def fake_sleep(_secs):
+            clock[0] += 60
+
+        with mock.patch.object(collection, "collect_once",
+                               side_effect=fake_collect):
+            collection.collector(
+                interval=lambda: {
+                    "default_min": 30,
+                    "intervals": {"vg.zro.qzz.io": 5,
+                                  "vg.nxova.de5.net": 60},
+                },
+                tick=60,
+                _now=lambda: clock[0],
+                _sleep=fake_sleep,
+                _max_rounds=7,
+            )
+        # Round 1 all due; then only CF every 5 ticks.
+        self.assertEqual(rounds[0], set(fetch.source_labels()))
+        self.assertEqual(rounds[1:], [{"vg.zro.qzz.io"}])
+
+
 class CollectGateTests(unittest.TestCase):
     """ip-api coarse gate at collect time + per-round new/rejected counts."""
 
