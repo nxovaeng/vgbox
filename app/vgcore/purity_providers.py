@@ -122,7 +122,14 @@ def _fetch_ipapi_is_raw(ip):
 
 
 def purity_sweep(pool, limit=None):
-    """Rate-limited batch purity lookup for promising recent nodes."""
+    """Coarse pool marking only: ip-api batch proxy/hosting/mobile flags.
+
+    Quota-limited sources (Scamalytics/proxycheck/ipapi.is/AbuseIPDB) are
+    reserved for real-exit verification in verify_exit; the pool sweep
+    must never spend them. Node purity here is a coarse residential
+    signal (100 clean / 60 one flag / 20 both), enough to screen known
+    hosting/proxy nodes out of residential-only lines and to rank.
+    """
     sweep_limit = state.PURITY_SWEEP_LIMIT if limit is None else limit
     now = time.time()
     countries = {c.upper() for c in state.POOL_COUNTRIES}
@@ -131,7 +138,12 @@ def purity_sweep(pool, limit=None):
         for e in pool.values()
         if (e.get("country") or "").upper() in countries
         and now - e["last_seen"] < 3600
-        and (e.get("purity") is None or now - e.get("purity_at", 0) > 7 * 86400)
+        and (
+            e.get("proxy_flag") is None
+            or e.get("hosting") is None
+            or e.get("purity_source") != "ip-api"
+            or now - e.get("purity_at", 0) > 7 * 86400
+        )
     ]
     cand.sort(
         key=lambda e: (
@@ -144,45 +156,32 @@ def purity_sweep(pool, limit=None):
     if not cand:
         return 0
     done = 0
-    if state.SCAMALYTICS.get("user") and state.SCAMALYTICS.get("key"):
-        rest = []
-        for e in cand:
-            try:
-                e["purity"], e["deductions"] = check_purity_scamalytics(e["ip"])
-                e["purity_source"] = "scamalytics"
+    # ip-api batch accepts up to 100 queries per request.
+    for i in range(0, len(cand), 100):
+        chunk = cand[i:i + 100]
+        body = json.dumps(
+            [{"query": e["ip"], "fields": "query,proxy,hosting,mobile"}
+             for e in chunk]
+        ).encode()
+        req = urllib.request.Request(
+            "http://ip-api.com/batch",
+            data=body,
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            infos = json.loads(resp.read())
+        by_ip = {x.get("query"): x for x in infos if isinstance(x, dict)}
+        for e in chunk:
+            info = by_ip.get(e["ip"])
+            if info:
+                e["purity"], e["deductions"] = purity(info)
+                e["purity_source"] = "ip-api"
+                e["proxy_flag"] = info.get("proxy")
+                e["hosting"] = info.get("hosting")
+                e["mobile"] = info.get("mobile")
                 e["purity_at"] = now
                 done += 1
-            except Exception:
-                try:
-                    e["purity"], e["deductions"] = check_purity_proxycheck(e["ip"])
-                    e["purity_source"] = "proxycheck"
-                    e["purity_at"] = now
-                    done += 1
-                except Exception:
-                    rest.append(e)
-        cand = rest
-        if not cand:
-            return done
-    body = json.dumps(
-        [{"query": e["ip"], "fields": "query,proxy,hosting,mobile"} for e in cand]
-    ).encode()
-    req = urllib.request.Request(
-        "http://ip-api.com/batch",
-        data=body,
-        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"},
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        infos = json.loads(resp.read())
-    by_ip = {i.get("query"): i for i in infos if isinstance(i, dict)}
-    for e in cand:
-        info = by_ip.get(e["ip"])
-        if info:
-            e["purity"], e["deductions"] = purity(info)
-            e["purity_source"] = "ip-api"
-            e["proxy_flag"] = info.get("proxy")
-            e["hosting"] = info.get("hosting")
-            e["purity_at"] = now
-            done += 1
     return done
 
 

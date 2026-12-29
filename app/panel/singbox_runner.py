@@ -119,6 +119,59 @@ def curl_entry(line, url, timeout=10):
     return r.returncode, round(time.time() - t0, 2), body.strip(), config.core.toint(code)
 
 
+def _source_failure_note(name, exc):
+    """Safe one-line reason a purity source was skipped (no URLs/keys)."""
+    msg = str(exc).strip()
+    # fetch errors can embed the request URL (which may carry a key);
+    # keep only the status/class part.
+    msg = re.sub(r"https?://\S+", "", msg).strip(" :") or type(exc).__name__
+    return f"{name} unavailable: {msg[:120]}"
+
+
+def _field_on(profile, key):
+    f = (profile.get("fields") or {}).get(key) or {}
+    return bool(f.get("enabled")) and (f.get("weight") or 0) > 0
+
+
+def _stage1_gate(line, profile, info, stage1_attrs):
+    """First-pass single-source gate before spending quota sources.
+
+    Returns a rejection reason or None. Hard dirty marks only; anything
+    the line's profile disabled is left to weighted scoring. vpn/proxy
+    marks veto only residential-only lines (other lines let the profile
+    weights decide, as before)."""
+    cc = (info.get("countryCode") or "").upper()
+    if line["whitelist"] and cc not in line["whitelist"]:
+        return f"exit country {cc} not in whitelist"
+    if cc in (config.SETTINGS.get("blacklist") or []):
+        return f"exit country {cc} blacklisted"
+    isp_reason = config.core.isp_mismatch(
+        line.get("isp_include"), line.get("isp_exclude"),
+        info.get("isp"), info.get("as"))
+    if isp_reason:
+        return isp_reason
+    a = stage1_attrs or {}
+    if line["residential_only"] and (
+        info.get("proxy") or info.get("hosting")
+        or a.get("datacenter") or a.get("proxy") or a.get("vpn")
+    ):
+        return (
+            "not residential (stage1 "
+            f"proxy={info.get('proxy') or a.get('proxy')} "
+            f"hosting={info.get('hosting')} datacenter={a.get('datacenter')} "
+            f"vpn={a.get('vpn')})"
+        )
+    if a.get("datacenter") and _field_on(profile, "datacenter"):
+        return "stage1 datacenter"
+    if a.get("tor") and _field_on(profile, "tor"):
+        return "stage1 tor"
+    if a.get("abuser") and _field_on(profile, "abuser"):
+        return "stage1 abuser"
+    if (a.get("vpn_service") or a.get("operator")) and _field_on(profile, "operator"):
+        return f"stage1 operator {a.get('vpn_service') or a.get('operator')}"
+    return None
+
+
 def verify_exit(line, node, pinned=False):
     rc, dt, body, _ = curl_entry(line, "https://www.cloudflare.com/cdn-cgi/trace")
     trace_ms = round(dt * 1000)
@@ -138,60 +191,77 @@ def verify_exit(line, node, pinned=False):
     if info.get("query") != exit_ip:
         return "ip-api query mismatch"
     profile = config.core.normalize_purity_profile(line.get("purity_profile"))
+    cc = (info.get("countryCode") or "").upper()
     attrs = []
-    used_sources = []
-    if config.core.is_source_enabled(profile, "ip-api"):
-        attrs.append(config.core.attrs_ip_api(info))
-        used_sources.append("ip-api")
-    if (
-        config.core.is_source_enabled(profile, "scamalytics")
-        and config.core.state.SCAMALYTICS.get("user")
-        and config.core.state.SCAMALYTICS.get("key")
-    ):
+    failures = []
+
+    def fetch_source(name, fn):
         try:
-            attrs.append(config.core.attrs_scamalytics(exit_ip))
-            used_sources.append("scamalytics")
-        except Exception:
-            pass
+            a = fn(exit_ip)
+        except Exception as e:
+            failures.append(_source_failure_note(name, e))
+            return None
+        attrs.append(a)
+        return a
+
+    # Stage 1: one cheap source gates the exit before quota sources are
+    # spent. ipapi.is when enabled+keyed (wide quota), else the ip-api
+    # answer already in hand. Country/ISP/residential/hard-dirty marks
+    # reject here; pinned exits skip the gate and only report.
+    stage1 = None
+    if config.core.is_source_enabled(profile, "ipapi.is") \
+            and config.core.state.IPAPI_IS_KEY:
+        stage1 = fetch_source("ipapi.is", config.core.attrs_ipapi_is)
+    if stage1 is None and config.core.is_source_enabled(profile, "ip-api"):
+        stage1 = config.core.attrs_ip_api(info)
+        attrs.append(stage1)
+    if not pinned:
+        reason = _stage1_gate(line, profile, info, stage1)
+        if reason:
+            return reason + (
+                f" [{'; '.join(failures)}]" if failures else "")
+
+    # Stage 2: remaining enabled sources, full profile scoring.
+    if config.core.is_source_enabled(profile, "ip-api") and not any(
+            a["source"] == "ip-api" for a in attrs):
+        attrs.append(config.core.attrs_ip_api(info))
+    if config.core.is_source_enabled(profile, "scamalytics"):
+        if config.core.state.SCAMALYTICS.get("user") \
+                and config.core.state.SCAMALYTICS.get("key"):
+            fetch_source("scamalytics", config.core.attrs_scamalytics)
+        else:
+            failures.append("scamalytics unavailable: not configured")
     for name, fn in (
         ("proxycheck", config.core.attrs_proxycheck),
-        ("ipapi.is", config.core.attrs_ipapi_is),
         ("abuseipdb", config.core.attrs_abuseipdb),
     ):
-        if not config.core.is_source_enabled(profile, name):
-            continue
-        try:
-            attrs.append(fn(exit_ip))
-            used_sources.append(name)
-        except Exception:
-            pass
+        if config.core.is_source_enabled(profile, name):
+            fetch_source(name, fn)
     score_detail = config.core.score_exit_detail(attrs, profile=profile)
     score = score_detail["score"]
-    deductions = score_detail["notes"]
+    deductions = failures + score_detail["notes"]
+    used_sources = score_detail["used_sources"]
     purity_source = "+".join(used_sources) or "none"
-    cc = (info.get("countryCode") or "").upper()
-    if line["whitelist"] and cc not in line["whitelist"]:
-        return f"exit country {cc} not in whitelist"
-    if cc in (config.SETTINGS.get("blacklist") or []):
-        return f"exit country {cc} blacklisted"
     min_p = lines_config.effective_min_purity(line)
-    isp_reason = config.core.isp_mismatch(
-        line.get("isp_include"), line.get("isp_exclude"),
-        info.get("isp"), info.get("as"))
     if pinned:
         deductions = deductions + [
             f"pinned manual exit, purity {score} (line min {min_p}) not enforced"
         ]
+        isp_reason = config.core.isp_mismatch(
+            line.get("isp_include"), line.get("isp_exclude"),
+            info.get("isp"), info.get("as"))
         if isp_reason:
             deductions = deductions + [
                 f"pinned manual exit, {isp_reason} not enforced"
             ]
-    elif isp_reason:
-        return isp_reason
-    elif line["residential_only"] and (info.get("proxy") or info.get("hosting")):
-        return f"not residential (proxy={info.get('proxy')} hosting={info.get('hosting')})"
+        gate_reason = _stage1_gate(line, profile, info, stage1)
+        if gate_reason:
+            deductions = deductions + [
+                f"pinned manual exit, {gate_reason} not enforced"
+            ]
     if not pinned and score < min_p:
-        return f"purity {score} < {min_p}"
+        return f"purity {score} < {min_p}" + (
+            f" [{'; '.join(failures)}]" if failures else "")
     if line["check_url"] and not pinned:
         if not line["check_url"].startswith(("http://", "https://")):
             return "check_url must be http(s)"
@@ -242,6 +312,7 @@ def verify_exit(line, node, pinned=False):
         "purity_mode": score_detail["mode"],
         "purity_breakdown": score_detail["breakdown"],
         "purity_used_sources": score_detail["used_sources"],
+        "purity_source_failures": failures,
         "attrs": attrs,
         "purity_source": purity_source,
         "latency_ms": trace_ms,

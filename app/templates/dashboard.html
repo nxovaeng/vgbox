@@ -104,6 +104,7 @@
                     <td class="dim">{{b.note}}</td>
                 </tr>{% endfor %}
             </table>
+            {% for f in s.current.purity_source_failures or [] %}<div class="dim">{{f}}</div>{% endfor %}
         </details>{% endif %}
         {% if s.attempts %}<details>
             <summary class="dim">最近筛选记录</summary>

@@ -180,6 +180,92 @@ class PanelLogicTests(unittest.TestCase):
         self.assertIn('name="isp_exclude"', lines_html)
 
 
+class StagedVerifyTests(unittest.TestCase):
+    """Stage1 single-source gate must not spend quota sources."""
+
+    def _line(self):
+        return lines_config.normalize_line({
+            "whitelist": ["JP"], "residential_only": True, "min_purity": 60,
+            "entry_username": "u", "entry_password": "p"})
+
+    def _run(self, line, stage1_attrs, pinned=False):
+        from unittest import mock
+        from app.panel import singbox_runner
+        core = singbox_runner.config.core
+        node = {"host": "h", "sessions": 10, "ovpn": {"proto": "udp"}}
+        info = {"query": "203.0.113.9", "countryCode": "JP",
+                "isp": "Example ISP", "as": "AS64500 Example",
+                "proxy": False, "hosting": False, "mobile": False}
+        calls = {"scamalytics": 0, "proxycheck": 0, "abuseipdb": 0}
+
+        def counted(name, result):
+            def fn(ip):
+                calls[name] += 1
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            return fn
+
+        fake_run = mock.Mock(returncode=0, stdout="1250000")
+        with mock.patch.object(singbox_runner, "curl_entry",
+                               return_value=(0, 0.1, "ip=203.0.113.9", 200)), \
+             mock.patch.object(core.state, "fetch_json", return_value=info), \
+             mock.patch.object(core.state, "IPAPI_IS_KEY", "k"), \
+             mock.patch.object(core.state, "SCAMALYTICS",
+                               {"user": "u", "key": "k"}), \
+             mock.patch.object(core, "attrs_ipapi_is",
+                               return_value=stage1_attrs), \
+             mock.patch.object(core, "attrs_scamalytics", counted(
+                 "scamalytics",
+                 {"source": "scamalytics", "fraud": 0, "notes": []})), \
+             mock.patch.object(core, "attrs_proxycheck", counted(
+                 "proxycheck", RuntimeError("HTTP Error 403: Forbidden"))), \
+             mock.patch.object(core, "attrs_abuseipdb", counted(
+                 "abuseipdb",
+                 RuntimeError("abuseipdb key not configured"))), \
+             mock.patch.object(singbox_runner.subprocess, "run",
+                               return_value=fake_run):
+            verdict = singbox_runner.verify_exit(line, node, pinned=pinned)
+        return verdict, calls
+
+    def test_stage1_dirty_rejects_without_quota_sources(self):
+        dirty = {"source": "ipapi.is", "datacenter": True, "vpn": False,
+                 "proxy": False, "tor": False, "abuser": False,
+                 "mobile": False, "crawler": False, "vpn_service": None,
+                 "company_type": "hosting"}
+        verdict, calls = self._run(self._line(), dirty)
+        self.assertIsInstance(verdict, str)
+        self.assertIn("not residential", verdict)
+        self.assertEqual(calls, {"scamalytics": 0, "proxycheck": 0,
+                                 "abuseipdb": 0})
+
+    def test_stage1_clean_then_quota_sources_and_failure_notes(self):
+        clean = {"source": "ipapi.is", "datacenter": False, "vpn": False,
+                 "proxy": False, "tor": False, "abuser": False,
+                 "mobile": False, "crawler": False, "vpn_service": None,
+                 "company_type": "isp"}
+        verdict, calls = self._run(self._line(), clean)
+        self.assertIsInstance(verdict, dict)
+        self.assertEqual(calls["scamalytics"], 1)
+        self.assertEqual(calls["proxycheck"], 1)
+        self.assertIn("ipapi.is", verdict["purity_used_sources"])
+        self.assertIn("scamalytics", verdict["purity_used_sources"])
+        self.assertNotIn("proxycheck", verdict["purity_used_sources"])
+        self.assertTrue(any("proxycheck unavailable" in f and "403" in f
+                            for f in verdict["purity_source_failures"]))
+
+    def test_pinned_dirty_reports_and_still_uses_all_sources(self):
+        dirty = {"source": "ipapi.is", "datacenter": True, "vpn": True,
+                 "proxy": False, "tor": False, "abuser": False,
+                 "mobile": False, "crawler": False, "vpn_service": None,
+                 "company_type": "hosting"}
+        verdict, calls = self._run(self._line(), dirty, pinned=True)
+        self.assertIsInstance(verdict, dict)
+        self.assertEqual(calls["scamalytics"], 1)
+        self.assertTrue(any("not enforced" in d
+                            for d in verdict["deductions"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

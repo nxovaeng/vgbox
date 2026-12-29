@@ -211,6 +211,54 @@ class CoreTests(unittest.TestCase):
         state.atomic_write_json(str(target), {"ok": True, "n": 42}, mode=0o600)
         self.assertEqual(state.read_json(str(target)), {"ok": True, "n": 42})
 
+class CoarseSweepTests(unittest.TestCase):
+    def test_pool_sweep_never_spends_quota_sources(self):
+        import json as _json
+        from unittest import mock
+        from app.vgcore import purity_providers as pp
+        now = time.time()
+        pool = {
+            "h1|udp": {"host": "h1", "ip": "203.0.113.1", "country": "JP",
+                       "proto": "udp", "sessions": 40, "ping": 10,
+                       "last_seen": now, "purity": 90,
+                       "purity_source": "scamalytics", "purity_at": now},
+            "h2|udp": {"host": "h2", "ip": "203.0.113.2", "country": "JP",
+                       "proto": "udp", "sessions": 40, "ping": 10,
+                       "last_seen": now},
+        }
+        batch = _json.dumps([
+            {"query": "203.0.113.1", "proxy": False, "hosting": False,
+             "mobile": False},
+            {"query": "203.0.113.2", "proxy": True, "hosting": True,
+             "mobile": False},
+        ]).encode()
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return batch
+
+        with mock.patch.object(pp.state, "POOL_COUNTRIES", ["JP"]), \
+             mock.patch.object(pp.state, "SCAMALYTICS",
+                               {"user": "u", "key": "k"}), \
+             mock.patch.object(pp, "check_purity_scamalytics") as scam, \
+             mock.patch.object(pp, "check_purity_proxycheck") as pc, \
+             mock.patch.object(pp.urllib.request, "urlopen",
+                               return_value=Resp()):
+            done = pp.purity_sweep(pool)
+        self.assertEqual(done, 2)
+        scam.assert_not_called()
+        pc.assert_not_called()
+        self.assertEqual(pool["h1|udp"]["purity"], 100)
+        self.assertEqual(pool["h1|udp"]["purity_source"], "ip-api")
+        self.assertEqual(pool["h2|udp"]["purity"], 20)
+        self.assertTrue(pool["h2|udp"]["hosting"])
+
 
 if __name__ == "__main__":
     unittest.main()

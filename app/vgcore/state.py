@@ -33,7 +33,9 @@ POOL_COUNTRIES = [
     for c in os.environ.get("POOL_COUNTRIES", "JP,KR").split(",")
     if c.strip()
 ]
-PURITY_SWEEP_LIMIT = int(os.environ.get("PURITY_SWEEP_LIMIT", "30"))
+# Coarse ip-api batch marking only (one batch request per 100), so the
+# sweep can cover more nodes without touching quota-limited sources.
+PURITY_SWEEP_LIMIT = int(os.environ.get("PURITY_SWEEP_LIMIT", "100"))
 
 BLACKLIST = set()
 EXTRA_CSV_URLS = []
