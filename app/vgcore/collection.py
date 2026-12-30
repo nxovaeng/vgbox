@@ -222,6 +222,8 @@ def collect_once(only=None):
         state.update_last_fetch({
             "_new": len(admitted_new & set(pool)),
             "_coarse_rejected": rejected_new + deleted_old,
+            "_coarse_rejected_new": rejected_new,
+            "_coarse_deleted_old": deleted_old,
             "_pool_total": len(pool),
         })
         _release_memory()

@@ -345,14 +345,15 @@ class CollectLogTests(unittest.TestCase):
         panel_config.core.state.set_last_fetch({
             "direct": {"count": 98, "ms": 500, "error": None},
             "_merged": 339, "_new": 23,
-            "_coarse_rejected": 5, "_pool_total": 4055,
+            "_coarse_rejected": 5, "_coarse_rejected_new": 4,
+            "_coarse_deleted_old": 1, "_pool_total": 4055,
         })
         with mock.patch.object(panel_config, "log_event") as log:
             workers.log_collect()
         log.assert_called_once_with(
             "采集",
             "direct 98个/500ms · 合并 339 · 新增 23"
-            " · 粗筛剔除 5 · 池子总数 4055",
+            " · 粗筛拒入 4 · 删存量 1 · 池子总数 4055",
         )
 
 class CollectIntervalsSettingsTests(unittest.TestCase):

@@ -443,6 +443,8 @@ class CollectGateTests(unittest.TestCase):
         stats = state.get_last_fetch()
         self.assertEqual(stats["_new"], 1)
         self.assertEqual(stats["_coarse_rejected"], 2)
+        self.assertEqual(stats["_coarse_rejected_new"], 2)
+        self.assertEqual(stats["_coarse_deleted_old"], 0)
         self.assertEqual(stats["_pool_total"], 1)
         self.assertIsNone(pool_store.get_node("dirty"))
 
@@ -464,7 +466,30 @@ class CollectGateTests(unittest.TestCase):
         stats = state.get_last_fetch()
         self.assertEqual(stats["_new"], 0)
         self.assertEqual(stats["_coarse_rejected"], 1)
+        self.assertEqual(stats["_coarse_rejected_new"], 0)
+        self.assertEqual(stats["_coarse_deleted_old"], 1)
         self.assertEqual(stats["_pool_total"], 2)
+
+    def test_dirty_new_and_flagged_old_counted_separately_once(self):
+        # Snapshot dirty new node counts only as rejected_new (pre-screen
+        # removes it, kept_pool must not recount); flagged stock counts
+        # only as deleted_old.
+        self._seed("old-dirty2", "203.0.113.8", proxy_flag=True)
+        nodes = [self._node("dirty-new", "203.0.113.9"),
+                 self._node("clean-new", "203.0.113.10")]
+        batch = {
+            "203.0.113.9": {"query": "203.0.113.9", "proxy": True,
+                            "hosting": False, "mobile": False},
+            "203.0.113.10": {"query": "203.0.113.10", "proxy": False,
+                             "hosting": False, "mobile": False},
+        }
+        pool = self._collect(nodes, batch)
+        self.assertEqual(set(pool), {"clean-new|udp"})
+        stats = state.get_last_fetch()
+        self.assertEqual(stats["_coarse_rejected_new"], 1)
+        self.assertEqual(stats["_coarse_deleted_old"], 1)
+        self.assertEqual(stats["_coarse_rejected"], 2)
+        self.assertEqual(stats["_pool_total"], 1)
 
     def test_ip_api_failure_admits_new_nodes(self):
         # Batch failure / no result = unknown = pass, never dirty.
@@ -473,6 +498,8 @@ class CollectGateTests(unittest.TestCase):
         stats = state.get_last_fetch()
         self.assertEqual(stats["_new"], 1)
         self.assertEqual(stats["_coarse_rejected"], 0)
+        self.assertEqual(stats["_coarse_rejected_new"], 0)
+        self.assertEqual(stats["_coarse_deleted_old"], 0)
 
 
 if __name__ == "__main__":

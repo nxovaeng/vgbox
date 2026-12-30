@@ -23,9 +23,20 @@ def log_collect():
     if parts:
         msg = " · ".join(parts) + f" · 合并 {last_fetch.get('_merged', '?')}"
         if "_new" in last_fetch:
+            # Split counts: snapshot dirty nodes rejected at the gate
+            # (never in pool, recount every round) vs flagged stock
+            # actually deleted. Old last_fetch without split fields
+            # falls back to the combined number.
+            if "_coarse_rejected_new" in last_fetch:
+                coarse = (
+                    f"粗筛拒入 {last_fetch['_coarse_rejected_new']}"
+                    f" · 删存量 {last_fetch.get('_coarse_deleted_old', 0)}"
+                )
+            else:
+                coarse = f"粗筛剔除 {last_fetch.get('_coarse_rejected', 0)}"
             msg += (
                 f" · 新增 {last_fetch['_new']}"
-                f" · 粗筛剔除 {last_fetch.get('_coarse_rejected', 0)}"
+                f" · {coarse}"
                 f" · 池子总数 {last_fetch.get('_pool_total', '?')}"
             )
         config.log_event("采集", msg)
