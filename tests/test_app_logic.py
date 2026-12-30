@@ -405,3 +405,93 @@ class CollectIntervalsSettingsTests(unittest.TestCase):
         self.assertIn('data-ci="vg.nxova.de5.net"', html)
         self.assertIn('value="60"', html)
 
+
+
+class HealthSwitchTests(unittest.TestCase):
+    """Warm-exit failover must not ping-pong between dead exits."""
+
+    def _setup(self, curl_side_effect, mode="auto"):
+        from unittest import mock
+        from app.panel import workers
+
+        exits = [
+            {"ep": "ep0", "host": "vpn121045718", "exit_ip": "124.57.193.31",
+             "proto": "udp"},
+            {"ep": "ep1", "host": "vpn103963009", "exit_ip": "119.195.245.203",
+             "proto": "udp"},
+        ]
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        workers.runtime.runtime["kr"] = {
+            "status": "ready", "proc": proc, "current": exits[0],
+            "exits": exits, "fails": 0,
+        }
+        line = {
+            "id": "kr", "name": "KR 线", "enabled": True, "mode": mode,
+            "whitelist": ["KR"], "auto_switch": True, "kill_switch": True,
+            "lease_seconds": 3600, "pinned_host": "",
+        }
+        patches = [
+            mock.patch.object(workers.runtime, "curl_entry",
+                              side_effect=curl_side_effect),
+            mock.patch.object(workers.runtime, "flip"),
+            mock.patch.object(workers.runtime, "prepare_line",
+                              return_value=(200, {})),
+            mock.patch.object(workers.config, "log_event"),
+            mock.patch.object(workers.config.core, "record_dial_fail"),
+        ]
+        mocks = [p.start() for p in patches]
+        self.addCleanup(lambda: [p.stop() for p in patches])
+        self.addCleanup(workers.runtime.runtime.pop, "kr", None)
+        return workers, line, mocks
+
+    def test_all_warm_dead_triggers_reprepare_not_pingpong(self):
+        fail = (97, 0, "", 0)
+        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+            [fail, fail, fail, fail]
+        )
+        for _ in range(4):
+            workers._health_line(line)
+        # ep0 dead -> flip ep1; ep1 dead -> block, never back to ep0.
+        self.assertEqual(
+            [c.args[1] for c in flip.call_args_list], ["ep1", "block"]
+        )
+        rt = workers.runtime.runtime["kr"]
+        self.assertEqual(rt["status"], "failed")
+        self.assertEqual(rt["dead_eps"], ["ep0", "ep1"])
+        self.assertTrue(
+            any("热备全部失效，重新筛选" in c.args[1]
+                for c in log.call_args_list)
+        )
+        # Next tick: auto branch re-prepares (existing backoff path).
+        workers._health_line(line)
+        prepare.assert_called_once()
+
+    def test_one_warm_dead_switches_to_live_without_reprepare(self):
+        fail = (97, 0, "", 0)
+        ok = (0, 0, "ip=119.195.245.203\n", 200)
+        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+            [fail, fail, ok, ok]
+        )
+        for _ in range(4):
+            workers._health_line(line)
+        self.assertEqual([c.args[1] for c in flip.call_args_list], ["ep1"])
+        rt = workers.runtime.runtime["kr"]
+        self.assertEqual(rt["status"], "ready")
+        self.assertEqual(rt["current"]["ep"], "ep1")
+        self.assertEqual(rt["fails"], 0)
+        prepare.assert_not_called()
+
+    def test_manual_line_all_dead_killswitches_without_reprepare(self):
+        fail = (97, 0, "", 0)
+        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+            [fail, fail, fail, fail], mode="manual"
+        )
+        workers.runtime.runtime["kr"]["lease_until"] = 9999999999
+        for _ in range(4):
+            workers._health_line(line)
+        self.assertEqual(
+            [c.args[1] for c in flip.call_args_list], ["ep1", "block"]
+        )
+        self.assertEqual(workers.runtime.runtime["kr"]["status"], "killswitch")
+        prepare.assert_not_called()

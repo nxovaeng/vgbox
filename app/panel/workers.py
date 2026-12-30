@@ -117,9 +117,18 @@ def _health_line(line):
             except Exception:
                 ok = False
         if ok:
+            # A passing check revalidates the current exit: clear the
+            # consecutive-fail count (a lone 1/2 is usually a slow trace,
+            # cf. JP flapping 1/2 then recovering) and any dead mark.
+            current_ep = (rt.get("current") or {}).get("ep")
             with runtime.lock:
                 if line["id"] in runtime.runtime:
-                    runtime.runtime[line["id"]]["fails"] = 0
+                    rt2 = runtime.runtime[line["id"]]
+                    rt2["fails"] = 0
+                    if current_ep in (rt2.get("dead_eps") or []):
+                        rt2["dead_eps"] = [
+                            ep for ep in rt2["dead_eps"] if ep != current_ep
+                        ]
             return
         fails = rt.get("fails", 0) + 1
         config.log_event(line["name"], f"健康巡检失败 {fails}/2")
@@ -128,8 +137,23 @@ def _health_line(line):
                 runtime.runtime[line["id"]]["fails"] = fails
         if fails < 2:
             return
-        current_ep = (rt.get("current") or {}).get("ep")
-        others = [e for e in (rt.get("exits") or []) if e["ep"] != current_ep]
+        # Mark this exit dead for the rest of the round. Excluding only
+        # the current exit (the old logic) ping-ponged between two dead
+        # warm exits forever: each flip reset fails=0 and status stayed
+        # "ready", so the auto re-prepare branch above never fired.
+        current = rt.get("current") or {}
+        current_ep = current.get("ep")
+        dead = set(rt.get("dead_eps") or [])
+        if current_ep:
+            dead.add(current_ep)
+        if current.get("host"):
+            try:
+                config.core.record_dial_fail(
+                    current["host"], current.get("proto")
+                )
+            except Exception:
+                pass
+        others = [e for e in (rt.get("exits") or []) if e["ep"] not in dead]
         if line["auto_switch"] and others:
             runtime.flip(line, others[0]["ep"])
             config.log_event(
@@ -138,17 +162,39 @@ def _health_line(line):
             )
             with runtime.lock:
                 if line["id"] in runtime.runtime:
-                    runtime.runtime[line["id"]].update(current=others[0], fails=0)
+                    runtime.runtime[line["id"]].update(
+                        current=others[0], fails=0, dead_eps=sorted(dead)
+                    )
+        elif not others and line["enabled"] and (
+            line.get("mode") == "auto" or line.get("pinned_host")
+        ):
+            # Every warm exit failed this round: block the entry and drop
+            # to "failed" so the next health tick re-prepares through the
+            # existing auto retry backoff (60s doubling, cap 15min)
+            # instead of flipping between dead exits. prepare_line
+            # revalidates candidates, so a dead exit only returns if it
+            # passes verification again.
+            runtime.flip(line, "block")
+            config.log_event(line["name"], "热备全部失效，重新筛选")
+            with runtime.lock:
+                if line["id"] in runtime.runtime:
+                    runtime.runtime[line["id"]].update(
+                        status="failed", fails=0, dead_eps=sorted(dead)
+                    )
         elif line["kill_switch"]:
             runtime.flip(line, "block")
             config.log_event(line["name"], "Kill-Switch 触发，入口已阻断")
             with runtime.lock:
                 if line["id"] in runtime.runtime:
-                    runtime.runtime[line["id"]]["status"] = "killswitch"
+                    runtime.runtime[line["id"]].update(
+                        status="killswitch", dead_eps=sorted(dead)
+                    )
         else:
             with runtime.lock:
                 if line["id"] in runtime.runtime:
-                    runtime.runtime[line["id"]]["status"] = "down"
+                    runtime.runtime[line["id"]].update(
+                        status="down", dead_eps=sorted(dead)
+                    )
 
 
 def start_background_workers():

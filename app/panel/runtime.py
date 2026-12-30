@@ -252,6 +252,11 @@ def switch_line(line, req):
             rt = runtime.get(line["id"])
             if rt is not None:
                 rt.update(current=target, status="ready", fails=0)
+                # Manual switch is the user revalidating this exit.
+                if target["ep"] in (rt.get("dead_eps") or []):
+                    rt["dead_eps"] = [
+                        ep for ep in rt["dead_eps"] if ep != target["ep"]
+                    ]
         return 200, {
             "ready": True,
             "current": target,
