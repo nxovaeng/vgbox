@@ -393,8 +393,21 @@ def query_pool(
     countries=None,
     protocols=None,
     search="",
+    sort="probe",
 ):
-    """Pool-page filtering in SQL. flag: ''|favorite|blocked."""
+    """Pool-page filtering in SQL. flag: ''|favorite|blocked.
+
+    sort: 'probe' (default) puts untested / longest-untested nodes
+    first so manual batch probing works through the backlog;
+    'recent' is plain last-seen order.
+    """
+    probe_order = (
+        "(probe_at IS NOT NULL AND probe_at>0) ASC,"
+        " COALESCE(probe_at,0) ASC,"
+        " (probe_ms IS NULL) ASC, probe_ms ASC, last_seen DESC"
+    )
+    order = {"probe": probe_order,
+             "recent": "last_seen DESC, favorite DESC"}.get(sort, probe_order)
     page = max(1, state.toint(page, 1))
     per_page = max(1, min(2000, state.toint(per_page, 20)))
     where, args = [], []
@@ -490,8 +503,7 @@ def query_pool(
                     f"SELECT {','.join(_LIGHT_COLS)},"
                     " (ovpn IS NOT NULL) AS has_config,"
                     " json_extract(ovpn, '$.port') AS ovpn_port"
-                    f" FROM nodes{w} ORDER BY favorite DESC,"
-                    " COALESCE(purity,-1) DESC, sessions ASC LIMIT ? OFFSET ?",
+                    f" FROM nodes{w} ORDER BY {order} LIMIT ? OFFSET ?",
                     args + [per_page, (page - 1) * per_page],
                 )
             ]
@@ -568,11 +580,26 @@ def pool_summary(pool=None):
                         (now - 3600,),
                     ),
                     "oldest_first_seen_age_h": round((now - oldest) / 3600, 1),
+                    # Real probe coverage, last 2h: probed = probe_at
+                    # stamped (pass or fail), ok = probe_ms recorded.
+                    "probe_2h_total": q(
+                        "SELECT COUNT(*) FROM nodes WHERE probe_at>=?",
+                        (now - 7200,),
+                    ),
+                    "probe_2h_ok": q(
+                        "SELECT COUNT(*) FROM nodes WHERE probe_at>=?"
+                        " AND probe_ms IS NOT NULL",
+                        (now - 7200,),
+                    ),
+                    "probe_last_at": q(
+                        "SELECT MAX(probe_at) FROM nodes") or 0,
                 }
             finally:
                 con.close()
     recent = [e for e in pool.values() if now - e["last_seen"] < 3600]
     measured = [e for e in recent if e.get("purity") is not None]
+    probed_2h = [e for e in pool.values()
+                  if (e.get("probe_at") or 0) >= now - 7200]
     oldest = (
         min(e.get("first_seen", now) for e in pool.values()) if pool else now
     )
@@ -582,4 +609,9 @@ def pool_summary(pool=None):
         "last_fetch": last_fetch,
         "purity_measured_recent": len(measured),
         "oldest_first_seen_age_h": round((now - oldest) / 3600, 1) if pool else 0,
+        "probe_2h_total": len(probed_2h),
+        "probe_2h_ok": len([e for e in probed_2h
+                             if e.get("probe_ms") is not None]),
+        "probe_last_at": max((e.get("probe_at") or 0
+                               for e in pool.values()), default=0),
     }

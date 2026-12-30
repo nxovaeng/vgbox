@@ -28,10 +28,10 @@
         <div class="dim">{{stats.pool_top}}</div>
     </div>
     <div class="stat">
-        <div class="k">探测状态</div>
-        <div class="v">{{stats.pool_recent}}<span class="dim" style="font-size:16px"> / {{stats.pool_size}} 近1h在册</span>
+        <div class="k">测活覆盖（近2h）</div>
+        <div class="v">{{stats.probe_ok}}<span class="dim" style="font-size:16px"> / {{stats.probe_total}} 通过</span>
         </div>
-        <div class="dim">上次刷新 {{stats.pool_mtime}}</div>
+        <div class="dim">通过率 {{stats.probe_rate}}% · 上次测活 {{stats.probe_last}}</div>
     </div>
 </div>
 <div class="card"><b style="color:#fbbf24">服务器负载</b>

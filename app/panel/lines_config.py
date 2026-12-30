@@ -329,4 +329,17 @@ def server_stats(line_status_fn):
         )
         if db_path.exists()
         else "-",
+        # Real probe coverage (last 2h), not the recent-1h count
+        # the old card duplicated.
+        "probe_ok": summary.get("probe_2h_ok", 0),
+        "probe_total": summary.get("probe_2h_total", 0),
+        "probe_rate": round(
+            100 * summary.get("probe_2h_ok", 0)
+            / summary["probe_2h_total"])
+        if summary.get("probe_2h_total")
+        else 0,
+        "probe_last": time.strftime(
+            "%H:%M:%S", time.localtime(summary["probe_last_at"]))
+        if summary.get("probe_last_at")
+        else "-",
     }

@@ -87,7 +87,7 @@
     async function probeBatch(btn) {
         btn.disabled = true; btn.textContent = '测活中…';
         const q = new URLSearchParams(location.search); const body = {};
-        for (const k of ['line_id', 'country', 'min_purity', 'seen_max', 'sess_min', 'sess_max', 'score_min', 'score_max', 'proto', 'seen_min', 'flag', 'q']) body[k] = q.get(k) || '';
+        for (const k of ['line_id', 'country', 'min_purity', 'seen_max', 'sess_min', 'sess_max', 'score_min', 'score_max', 'proto', 'seen_min', 'flag', 'q', 'sort']) body[k] = q.get(k) || '';
         const [s, j] = await post('{{prefix}}/api/pool/probe-batch', body);
         alert(s === 200 ? '本组测活 ' + j.probed + ' 个，存活 ' + j.alive + '（匹配 ' + j.matched + '）' : '测活失败：' + (j.error || s));
         location.reload();

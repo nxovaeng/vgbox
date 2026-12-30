@@ -58,6 +58,7 @@ def register(router: APIRouter):
             countries=scope["countries"],
             protocols=scope["protocols"],
             search=str(body.get("q") or ""),
+            sort=str(body.get("sort") or "probe"),
             sess_max=session_ceiling(selected_line, body.get("sess_max") or ""),
         )
         targets = [e for e in rows if e.get("has_config") and not e.get("manual_block")]

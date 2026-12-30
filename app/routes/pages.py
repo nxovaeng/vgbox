@@ -87,6 +87,7 @@ def register(router: APIRouter, templates):
         seen_min: str = "",
         flag: str = "",
         q: str = "",
+        sort: str = "probe",
         line_id: str = "",
         page: int = 1,
         per_page: int = 0,
@@ -97,6 +98,7 @@ def register(router: APIRouter, templates):
         selected_line = resolve_group(lines, line_id)
         selected_group_id = selected_line["id"] if selected_line else "all"
         scope = line_scope(selected_line)
+        sort = sort if sort in ("probe", "recent") else "probe"
         mp = -1 if min_purity == "" else config.core.toint(min_purity, -1)
         if not per_page:
             per_page = config.core.toint(config.SETTINGS.get("pool_per_page"), 20)
@@ -118,6 +120,7 @@ def register(router: APIRouter, templates):
             countries=scope["countries"],
             protocols=scope["protocols"],
             search=q,
+            sort=sort,
         )
         rows, total, countries = config.core.query_pool(page=page, **query_kwargs)
         pages = max(1, -(-total // per_page))
@@ -163,6 +166,7 @@ def register(router: APIRouter, templates):
                 seen_min=seen_min,
                 flag=flag,
                 q=q,
+                sort=sort,
                 qs=urllib.parse.urlencode(
                     {
                         k: v
@@ -179,6 +183,7 @@ def register(router: APIRouter, templates):
                             ("seen_min", seen_min),
                             ("flag", flag),
                             ("q", q),
+                            ("sort", sort),
                             ("per_page", per_page),
                         ]
                         if v != ""

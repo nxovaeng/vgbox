@@ -108,6 +108,50 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(total, 1)
         self.assertEqual(len(rows), 1)
 
+    def test_pool_summary_probe_coverage_2h(self):
+        now = time.time()
+        base = {"proto": "udp", "country": "JP", "sessions": 10,
+                "first_seen": now, "last_seen": now, "seen_count": 1}
+        pool_store.save_pool({
+            "ok|udp": {**base, "host": "ok",
+                       "probe_at": now - 600, "probe_ms": 30},
+            "fail|udp": {**base, "host": "fail",
+                         "probe_at": now - 1200, "probe_ms": None},
+            "stale|udp": {**base, "host": "stale",
+                          "probe_at": now - 3 * 3600, "probe_ms": 10},
+            "never|udp": {**base, "host": "never"},
+        })
+        summary = pool_store.pool_summary()
+        self.assertEqual(summary["probe_2h_total"], 2)
+        self.assertEqual(summary["probe_2h_ok"], 1)
+        self.assertEqual(summary["probe_last_at"], now - 600)
+
+    def test_query_pool_probe_sort_untested_first(self):
+        now = time.time()
+        base = {"proto": "udp", "country": "JP", "sessions": 10,
+                "first_seen": now, "seen_count": 1}
+        pool_store.save_pool({
+            "fresh-ok|udp": {**base, "host": "fresh-ok",
+                             "last_seen": now,
+                             "probe_at": now - 60, "probe_ms": 20},
+            "old-ok|udp": {**base, "host": "old-ok",
+                           "last_seen": now,
+                           "probe_at": now - 3600, "probe_ms": 200},
+            "old-fail|udp": {**base, "host": "old-fail",
+                             "last_seen": now,
+                             "probe_at": now - 3600, "probe_ms": None},
+            "never|udp": {**base, "host": "never",
+                          "last_seen": now - 7200},
+        })
+        rows, _, _ = pool_store.query_pool()
+        self.assertEqual([r["host"] for r in rows],
+                         ["never", "old-ok", "old-fail", "fresh-ok"])
+        rows, _, _ = pool_store.query_pool(sort="recent")
+        self.assertEqual(rows[-1]["host"], "never")
+        # Unknown sort falls back to probe order, not an error.
+        rows, _, _ = pool_store.query_pool(sort="bogus")
+        self.assertEqual(rows[0]["host"], "never")
+
     def test_light_pool_and_partial_update_keep_ovpn(self):
         now = time.time()
         pool_store.save_pool({
