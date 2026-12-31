@@ -411,16 +411,21 @@ class CollectIntervalsSettingsTests(unittest.TestCase):
 class HealthSwitchTests(unittest.TestCase):
     """Warm-exit failover must not ping-pong between dead exits."""
 
-    def _setup(self, curl_side_effect, mode="auto"):
+    def _setup(self, curl_side_effect, mode="auto", exits=None,
+               probe_ms=None):
         from unittest import mock
         from app.panel import workers
 
-        exits = [
-            {"ep": "ep0", "host": "vpn121045718", "exit_ip": "124.57.193.31",
-             "proto": "udp"},
-            {"ep": "ep1", "host": "vpn103963009", "exit_ip": "119.195.245.203",
-             "proto": "udp"},
-        ]
+        if exits is None:
+            exits = [
+                {"ep": "ep0", "host": "vpn121045718",
+                 "exit_ip": "124.57.193.31", "proto": "udp"},
+                {"ep": "ep1", "host": "vpn103963009",
+                 "exit_ip": "119.195.245.203", "proto": "udp"},
+            ]
+        # Pre-switch probe results by host; default: every warm exit alive.
+        if probe_ms is None:
+            probe_ms = {e["host"]: 42 for e in exits}
         proc = mock.Mock()
         proc.poll.return_value = None
         workers.runtime.runtime["kr"] = {
@@ -440,6 +445,18 @@ class HealthSwitchTests(unittest.TestCase):
                               return_value=(200, {})),
             mock.patch.object(workers.config, "log_event"),
             mock.patch.object(workers.config.core, "record_dial_fail"),
+            mock.patch.object(
+                workers.config.core, "get_ovpn_map",
+                side_effect=lambda keys: {
+                    (h, p): {"host": h, "port": 1194, "proto": p}
+                    for h, p in keys
+                },
+            ),
+            mock.patch.object(
+                workers.config.core, "probe_endpoint",
+                side_effect=lambda node: probe_ms.get(node["host"]),
+            ),
+            mock.patch.object(workers.config.core, "update_node"),
         ]
         mocks = [p.start() for p in patches]
         self.addCleanup(lambda: [p.stop() for p in patches])
@@ -448,7 +465,7 @@ class HealthSwitchTests(unittest.TestCase):
 
     def test_all_warm_dead_triggers_reprepare_not_pingpong(self):
         fail = (97, 0, "", 0)
-        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+        workers, line, (curl, flip, prepare, log, _dial, _ovpn, _probe, _upd) = self._setup(
             [fail, fail, fail, fail]
         )
         for _ in range(4):
@@ -471,7 +488,7 @@ class HealthSwitchTests(unittest.TestCase):
     def test_one_warm_dead_switches_to_live_without_reprepare(self):
         fail = (97, 0, "", 0)
         ok = (0, 0, "ip=119.195.245.203\n", 200)
-        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+        workers, line, (curl, flip, prepare, log, _dial, _ovpn, _probe, _upd) = self._setup(
             [fail, fail, ok, ok]
         )
         for _ in range(4):
@@ -482,10 +499,14 @@ class HealthSwitchTests(unittest.TestCase):
         self.assertEqual(rt["current"]["ep"], "ep1")
         self.assertEqual(rt["fails"], 0)
         prepare.assert_not_called()
+        self.assertTrue(
+            any("自动切热备" in c.args[1] and "测活 42ms" in c.args[1]
+                for c in log.call_args_list)
+        )
 
     def test_manual_line_all_dead_killswitches_without_reprepare(self):
         fail = (97, 0, "", 0)
-        workers, line, (curl, flip, prepare, log, _dial) = self._setup(
+        workers, line, (curl, flip, prepare, log, _dial, _ovpn, _probe, _upd) = self._setup(
             [fail, fail, fail, fail], mode="manual"
         )
         workers.runtime.runtime["kr"]["lease_until"] = 9999999999
@@ -496,3 +517,58 @@ class HealthSwitchTests(unittest.TestCase):
         )
         self.assertEqual(workers.runtime.runtime["kr"]["status"], "killswitch")
         prepare.assert_not_called()
+
+    def test_pre_switch_probe_skips_dead_warm_exit(self):
+        # ep0 (current) health-dead; warm ep1 probe-dead, ep2 probe-ok:
+        # flip must land on ep2 only, never ep1, and probe results are
+        # written back to the pool.
+        fail = (97, 0, "", 0)
+        exits = [
+            {"ep": "ep0", "host": "vpn0", "exit_ip": "1.1.1.1",
+             "proto": "udp"},
+            {"ep": "ep1", "host": "vpn1", "exit_ip": "2.2.2.2",
+             "proto": "udp"},
+            {"ep": "ep2", "host": "vpn2", "exit_ip": "3.3.3.3",
+             "proto": "tcp"},
+        ]
+        workers, line, (curl, flip, prepare, log, _dial, _ovpn, probe,
+                        upd) = self._setup(
+            [fail, fail], exits=exits,
+            probe_ms={"vpn1": None, "vpn2": 123},
+        )
+        workers._health_line(line)
+        workers._health_line(line)
+        self.assertEqual([c.args[1] for c in flip.call_args_list], ["ep2"])
+        rt = workers.runtime.runtime["kr"]
+        self.assertEqual(rt["status"], "ready")
+        self.assertEqual(rt["current"]["ep"], "ep2")
+        self.assertEqual(rt["dead_eps"], ["ep0", "ep1"])
+        prepare.assert_not_called()
+        self.assertTrue(
+            any("切热备 vpn2" in c.args[1] and "测活 123ms" in c.args[1]
+                for c in log.call_args_list)
+        )
+        written = {c.args[0]: c.kwargs["probe_ms"]
+                   for c in upd.call_args_list}
+        self.assertEqual(written, {"vpn1": None, "vpn2": 123})
+
+    def test_pre_switch_probe_all_dead_reprepares_without_flip(self):
+        # Warm exit probe-dead: no flip onto it at all; straight to
+        # block + failed so the next tick re-prepares with backoff.
+        fail = (97, 0, "", 0)
+        workers, line, (curl, flip, prepare, log, _dial, _ovpn, probe,
+                        upd) = self._setup(
+            [fail, fail], probe_ms={"vpn103963009": None},
+        )
+        workers._health_line(line)
+        workers._health_line(line)
+        self.assertEqual([c.args[1] for c in flip.call_args_list], ["block"])
+        rt = workers.runtime.runtime["kr"]
+        self.assertEqual(rt["status"], "failed")
+        self.assertEqual(rt["dead_eps"], ["ep0", "ep1"])
+        self.assertTrue(
+            any("热备测活全不过，重新筛选" in c.args[1]
+                for c in log.call_args_list)
+        )
+        workers._health_line(line)
+        prepare.assert_called_once()

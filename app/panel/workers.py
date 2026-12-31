@@ -1,5 +1,6 @@
 """Background collector, health/kill-switch watchdog, and auto-start worker."""
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import threading
 import time
@@ -52,6 +53,61 @@ def refresh_pool():
     prepare_collection()
     config.core.collect_once()
     log_collect()
+
+
+def _probe_warm_exits(exits):
+    """Probe warm-exit candidates before switching to one.
+
+    Warm exits are records from the last screening round; by failover
+    time their tunnels may be long dead. Probing the configured remote
+    (TCP connect / UDP OpenVPN hard-reset, 2.5s) before the flip avoids
+    switching onto a dead exit and only learning from the next health
+    tick. All candidates probe concurrently with a hard total cap so
+    the health thread is not stalled; results are written back to the
+    pool. Returns [(exit, ms_or_None)] in the original order.
+    """
+    try:
+        ovpn_map = config.core.get_ovpn_map(
+            [(e["host"], e.get("proto")) for e in exits]
+        )
+    except Exception:
+        ovpn_map = {}
+
+    def one(e):
+        ovpn = ovpn_map.get((e["host"], e.get("proto")))
+        if not ovpn:
+            return None
+        return config.core.probe_endpoint(
+            {"host": e["host"], "ip": e.get("exit_ip"), "ovpn": ovpn}
+        )
+
+    results = {}
+    if exits:
+        ex = ThreadPoolExecutor(max_workers=len(exits))
+        try:
+            futs = {ex.submit(one, e): e["ep"] for e in exits}
+            try:
+                for fut in as_completed(futs, timeout=3.0):
+                    try:
+                        results[futs[fut]] = fut.result()
+                    except Exception:
+                        results[futs[fut]] = None
+            except TimeoutError:
+                pass  # unfinished probes count as not alive
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+    now = time.time()
+    out = []
+    for e in exits:
+        ms = results.get(e["ep"])
+        try:
+            config.core.update_node(
+                e["host"], e.get("proto"), probe_ms=ms, probe_at=now
+            )
+        except Exception:
+            pass
+        out.append((e, ms))
+    return out
 
 
 def health():
@@ -165,28 +221,47 @@ def _health_line(line):
             except Exception:
                 pass
         others = [e for e in (rt.get("exits") or []) if e["ep"] not in dead]
+        # Probe warm candidates BEFORE flipping: they are records from
+        # the last screening round and may be dead by now. Only a
+        # probe-passing exit (original screening order) gets the flip;
+        # probe failures join the dead marks for this round.
+        target, target_ms, probe_all_dead = None, None, False
         if line["auto_switch"] and others:
-            runtime.flip(line, others[0]["ep"])
+            probed = _probe_warm_exits(others)
+            for e, ms in probed:
+                if ms is None:
+                    dead.add(e["ep"])
+                elif target is None:
+                    target, target_ms = e, ms
+            probe_all_dead = target is None
+        if target is not None:
+            runtime.flip(line, target["ep"])
             config.log_event(
                 line["name"],
-                f"自动切热备 {others[0]['host']} {others[0]['exit_ip']}",
+                f"自动切热备 {target['host']} {target['exit_ip']}"
+                f"（测活 {target_ms}ms）",
             )
             with runtime.lock:
                 if line["id"] in runtime.runtime:
                     runtime.runtime[line["id"]].update(
-                        current=others[0], fails=0, dead_eps=sorted(dead)
+                        current=target, fails=0, dead_eps=sorted(dead)
                     )
-        elif not others and line["enabled"] and (
+        elif (not others or probe_all_dead) and line["enabled"] and (
             line.get("mode") == "auto" or line.get("pinned_host")
         ):
-            # Every warm exit failed this round: block the entry and drop
-            # to "failed" so the next health tick re-prepares through the
-            # existing auto retry backoff (60s doubling, cap 15min)
-            # instead of flipping between dead exits. prepare_line
-            # revalidates candidates, so a dead exit only returns if it
-            # passes verification again.
+            # Every warm exit failed this round (health or pre-switch
+            # probe): block the entry and drop to "failed" so the next
+            # health tick re-prepares through the existing auto retry
+            # backoff (60s doubling, cap 15min) instead of flipping
+            # between dead exits. prepare_line revalidates candidates,
+            # so a dead exit only returns if it passes verification again.
             runtime.flip(line, "block")
-            config.log_event(line["name"], "热备全部失效，重新筛选")
+            config.log_event(
+                line["name"],
+                "热备测活全不过，重新筛选"
+                if probe_all_dead
+                else "热备全部失效，重新筛选",
+            )
             with runtime.lock:
                 if line["id"] in runtime.runtime:
                     runtime.runtime[line["id"]].update(
@@ -194,7 +269,12 @@ def _health_line(line):
                     )
         elif line["kill_switch"]:
             runtime.flip(line, "block")
-            config.log_event(line["name"], "Kill-Switch 触发，入口已阻断")
+            config.log_event(
+                line["name"],
+                "热备测活全不过，Kill-Switch 触发，入口已阻断"
+                if probe_all_dead
+                else "Kill-Switch 触发，入口已阻断",
+            )
             with runtime.lock:
                 if line["id"] in runtime.runtime:
                     runtime.runtime[line["id"]].update(
